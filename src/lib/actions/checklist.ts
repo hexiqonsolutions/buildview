@@ -58,7 +58,19 @@ export type ChecklistList = {
 
 export type ChecklistScan = { id: string; name: string; date: string | null; url: string };
 
-export type ChecklistPhase = { key: string; name: string; weight: number; percent: number | null; steps: ChecklistStep[] };
+export type ChecklistPhase = {
+  key: string;
+  name: string;
+  weight: number;
+  percent: number | null;
+  steps: ChecklistStep[];
+  /** The checklist this phase belongs to, and its number there (for planned dates). */
+  progressionId: string;
+  phaseNumber: number;
+  plannedStart: string | null;
+  plannedEnd: string | null;
+  plannedPercent: number | null;
+};
 
 export type ChecklistOverview = {
   projectId: string;
@@ -166,11 +178,22 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
     );
     if (progRows.length === 0) return { ok: true, data: { title: "", percent: 0, lists: [], scans: [], phases: [], nextStepId: null } };
     const templateIds = [...new Set(progRows.map((p) => p.template_id))];
-    const [{ data: steps }, { data: tpl }, { data: tplRows }] = await Promise.all([
+    const [{ data: steps }, { data: tpl }, { data: tplRows }, phasePlanRes] = await Promise.all([
       admin.from("project_progression_steps").select("*").in("progression_id", progRows.map((p) => p.id)),
       admin.from("progression_template_steps").select("*").in("template_id", templateIds),
       admin.from("progression_templates").select("id, name").in("id", templateIds),
+      // Missing until migration 061 runs: then no phase dates, no error.
+      admin
+        .from("progression_phase_schedules" as never)
+        .select("progression_id, phase_number, planned_start, planned_end")
+        .in("progression_id", progRows.map((p) => p.id)),
     ]);
+    const phasePlans = new Map(
+      (((phasePlanRes as { data: unknown }).data ?? []) as Array<{ progression_id: string; phase_number: number; planned_start: string | null; planned_end: string | null }>).map(
+        (x) => [`${x.progression_id}:${x.phase_number}`, x]
+      )
+    );
+    const today = todayInIndia();
     const tplName = new Map(((tplRows ?? []) as { id: string; name: string }[]).map((t) => [t.id, t.name]));
     const tplById = new Map(
       ((tpl ?? []) as Array<{ id: string; title: string; phase_number: number; phase_name: string; phase_weight?: number | null; photo_expected?: boolean; hidden_at?: string | null; step_number: number }>).map((t) => [t.id, t])
@@ -232,12 +255,18 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
         .sort((a, b) => a.t.step_number - b.t.step_number);
       for (const { s, t } of own) {
         const key = `${prog.track}:${t.phase_number}`;
+        const plan = phasePlans.get(`${prog.id}:${t.phase_number}`);
         const phase = phases.get(key) ?? {
           key,
           name: t.phase_name,
           weight: Number(t.phase_weight ?? 0),
           percent: null,
           steps: [],
+          progressionId: prog.id,
+          phaseNumber: t.phase_number,
+          plannedStart: plan?.planned_start ?? null,
+          plannedEnd: plan?.planned_end ?? null,
+          plannedPercent: plannedPercent(today, plan?.planned_start ?? null, plan?.planned_end ?? null),
           order: (prog.track === "pre_slab" ? 0 : 1000) + t.phase_number,
         };
         phase.steps.push({
@@ -297,7 +326,7 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
             percent: w > 0 ? v / w : null,
             plannedStart: p.planned_start_date,
             plannedEnd: p.planned_end_date,
-            plannedPercent: plannedPercent(todayInIndia(), p.planned_start_date, p.planned_end_date),
+            plannedPercent: plannedPercent(today, p.planned_start_date, p.planned_end_date),
           };
         }),
         scans,
@@ -656,5 +685,52 @@ export async function setChecklistSchedule(input: unknown): Promise<Result<{ ok:
     return { ok: true, data: { ok: true } };
   } catch (err) {
     return fail("schedule", err, "Could not save the dates.");
+  }
+}
+
+const phaseScheduleSchema = z
+  .object({
+    projectId: uuid,
+    progressionId: uuid,
+    phaseNumber: z.number().int().min(0).max(10_000),
+    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  })
+  .strict()
+  .refine((v) => !v.start || !v.end || v.end >= v.start, "The finish date must be after the start.");
+
+/** Planned start / finish of one phase in a checklist. Both empty clears it. */
+export async function setPhaseSchedule(input: unknown): Promise<Result<{ ok: true }>> {
+  const parsed = validate(phaseScheduleSchema, input);
+  if (!parsed.success) return { ok: false, error: parsed.error };
+  const d = parsed.data;
+  try {
+    const { actor, role } = await access(d.projectId);
+    if (!canEditProgression(role)) throw new PublicError("You can view progress but not plan it.");
+    const admin = createServiceRoleClient();
+    const { data: prog } = await admin.from("project_progressions").select("id").eq("id", d.progressionId).eq("project_id", d.projectId).maybeSingle();
+    if (!prog) throw new PublicError("Checklist not found.");
+    const table = admin.from("progression_phase_schedules" as never);
+    const { error } =
+      !d.start && !d.end
+        ? await table.delete().eq("progression_id", d.progressionId).eq("phase_number", d.phaseNumber)
+        : await table.upsert(
+            {
+              progression_id: d.progressionId,
+              phase_number: d.phaseNumber,
+              planned_start: d.start,
+              planned_end: d.end,
+              updated_by: actor.userId,
+              updated_at: new Date().toISOString(),
+            } as never,
+            { onConflict: "progression_id,phase_number" }
+          );
+    if (error) {
+      if (/progression_phase_schedules/.test(error.message ?? "")) throw new PublicError("Phase dates need database migration 061. Run it in Supabase first.");
+      throw error;
+    }
+    return { ok: true, data: { ok: true } };
+  } catch (err) {
+    return fail("phaseSchedule", err, "Could not save the dates.");
   }
 }

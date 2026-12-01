@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  CalendarDays,
   Camera,
   Check,
   ChevronDown,
@@ -30,9 +31,11 @@ import {
   setChecklistStepNa,
   setChecklistEvidence,
   setChecklistSchedule,
+  setPhaseSchedule,
   updateChecklistStep,
   verifyChecklistStep,
   type ChecklistList,
+  type ChecklistPhase,
   type ChecklistScan,
   type ChecklistOverview,
   type ChecklistScope,
@@ -80,7 +83,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
   const [editing, setEditing] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [planning, setPlanning] = useState<ChecklistList | null>(null);
+  const [planning, setPlanning] = useState<PlanTarget | null>(null);
 
   const scope: ChecklistScope | null = useMemo(() => {
     if (tab === "site") return { kind: "site" };
@@ -295,7 +298,18 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
         </div>
       </div>
 
-      {view && view.lists.length > 0 ? <ListsCard lists={view.lists} canEdit={canEdit} onPlan={setPlanning} /> : null}
+      {view && view.lists.length > 0 ? <ListsCard
+          lists={view.lists}
+          canEdit={canEdit}
+          onPlan={(l) =>
+            setPlanning({
+              name: l.name,
+              start: l.plannedStart,
+              end: l.plannedEnd,
+              save: (start, end) => setChecklistSchedule({ projectId, progressionId: l.progressionId, start, end }),
+            })
+          }
+        /> : null}
 
       {/* Next up */}
       {next && canEdit ? (
@@ -388,6 +402,18 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
                   <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">{pct(phase.percent)}</span>
                   {isOpen ? <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden /> : <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden />}
                 </button>
+                <PhasePlanLine
+                  phase={phase}
+                  canEdit={canEdit}
+                  onPlan={() =>
+                    setPlanning({
+                      name: phase.name,
+                      start: phase.plannedStart,
+                      end: phase.plannedEnd,
+                      save: (start, end) => setPhaseSchedule({ projectId, progressionId: phase.progressionId, phaseNumber: phase.phaseNumber, start, end }),
+                    })
+                  }
+                />
                 {isOpen ? (
                   <ul className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
                     {shown.map((step) => (
@@ -451,7 +477,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
           }}
         />
       ) : null}
-      <ScheduleDialog projectId={projectId} list={planning} onClose={() => setPlanning(null)} onSaved={() => void refresh()} />
+      <ScheduleDialog target={planning} onClose={() => setPlanning(null)} onSaved={() => void refresh()} />
       <PlacePicker
         open={picker}
         tab={tab}
@@ -524,33 +550,62 @@ function ListsCard({ lists, canEdit, onPlan }: { lists: ChecklistList[]; canEdit
   );
 }
 
-function ScheduleDialog({ projectId, list, onClose, onSaved }: { projectId: string; list: ChecklistList | null; onClose: () => void; onSaved: () => void }) {
+type PlanTarget = {
+  name: string;
+  start: string | null;
+  end: string | null;
+  save: (start: string | null, end: string | null) => Promise<{ ok: boolean; error?: string }>;
+};
+
+/** Under a phase header: its planned dates and whether it is on time. */
+function PhasePlanLine({ phase, canEdit, onPlan }: { phase: ChecklistPhase; canEdit: boolean; onPlan: () => void }) {
+  const hasDates = Boolean(phase.plannedStart || phase.plannedEnd);
+  if (!hasDates && !canEdit) return null;
+  const status = scheduleStatusLabel(phase.percent ?? 0, phase.plannedPercent);
+  const range = hasDates
+    ? `${phase.plannedStart ? formatDate(phase.plannedStart) : "…"} – ${phase.plannedEnd ? formatDate(phase.plannedEnd) : "…"}`
+    : null;
+  return (
+    <div className="-mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pb-2 pl-12 pr-4 text-xs text-slate-500">
+      <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span>{range ? `Plan ${range}` : "No planned dates"}</span>
+      {status ? <span className={cn("rounded-full px-2 py-0.5 font-medium", status.tone)}>{status.text}</span> : null}
+      {canEdit ? (
+        <button type="button" onClick={onPlan} className="ml-auto min-h-8 rounded-md px-2 font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200">
+          {hasDates ? "Change dates" : "Plan dates"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function ScheduleDialog({ target, onClose, onSaved }: { target: PlanTarget | null; onClose: () => void; onSaved: () => void }) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    setStart(list?.plannedStart ?? "");
-    setEnd(list?.plannedEnd ?? "");
+    setStart(target?.start ?? "");
+    setEnd(target?.end ?? "");
     setError(null);
-  }, [list]);
-  async function save() {
-    if (!list) return;
+  }, [target]);
+  async function save(clear = false) {
+    if (!target) return;
     setSaving(true);
-    const r = await setChecklistSchedule({ projectId, progressionId: list.progressionId, start: start || null, end: end || null });
+    const r = await target.save(clear ? null : start || null, clear ? null : end || null);
     setSaving(false);
-    if (!r.ok) setError(r.error);
+    if (!r.ok) setError(r.error ?? "Could not save the dates.");
     else {
       onClose();
       onSaved();
     }
   }
   return (
-    <Dialog open={Boolean(list)} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={Boolean(target)} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>Plan dates</DialogTitle>
-          <DialogDescription>{list?.name}: planned % rises evenly from the start to the end date.</DialogDescription>
+          <DialogDescription>{target?.name}: planned % rises evenly from the start to the finish date.</DialogDescription>
         </DialogHeader>
         <label className="grid gap-1 text-sm">
           <span className="font-medium text-slate-700 dark:text-slate-300">Start</span>
@@ -561,13 +616,22 @@ function ScheduleDialog({ projectId, list, onClose, onSaved }: { projectId: stri
           <input type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} className="h-11 rounded-lg border border-input bg-background px-3 text-base" />
         </label>
         {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" onClick={save} disabled={saving}>
-            {saving ? <Loader2 className="animate-spin" aria-hidden /> : null} Save
-          </Button>
+        <div className="flex items-center justify-between gap-2">
+          {target?.start || target?.end ? (
+            <Button type="button" variant="ghost" className="text-slate-600" onClick={() => save(true)} disabled={saving}>
+              Clear dates
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={() => save()} disabled={saving}>
+              {saving ? <Loader2 className="animate-spin" aria-hidden /> : null} Save
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
