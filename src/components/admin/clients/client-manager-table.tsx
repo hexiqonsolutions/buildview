@@ -11,8 +11,10 @@ import {
   LogIn,
   Ban,
   Trash2,
+  Archive,
 } from "lucide-react";
 import { CreateClientForm } from "@/components/admin/create-client-form";
+import { PurgeClientDialog } from "@/components/admin/clients/purge-client-dialog";
 import { loginAsClientUser } from "@/lib/actions/impersonate";
 import { softDeleteClient, updateClientRecord } from "@/lib/actions/admin";
 import { Badge } from "@/components/ui/badge";
@@ -55,10 +57,14 @@ function formatStorage(bytes: number): string {
 function ClientRowActions({
   client,
   canLoginAsClient,
+  canPurge,
 }: {
   client: ClientManagerRow;
   canLoginAsClient: boolean;
+  canPurge: boolean;
 }) {
+  const [purgeOpen, setPurgeOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [isSigningIn, startSignIn] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +102,7 @@ function ClientRowActions({
   function handleDelete() {
     const label = client.company_name || client.name;
     const confirmed = window.confirm(
-      `Delete client "${label}"?\n\nThis also removes their projects from active lists. You can recreate clients later for testing.`
+      `Archive "${label}"?\n\nThe client and their projects are hidden and their logins are unlinked. Their data stays stored. To remove it for good, use "Delete permanently".`
     );
     if (!confirmed) return;
 
@@ -105,7 +111,7 @@ function ClientRowActions({
       try {
         await softDeleteClient(client.id);
       } catch (err) {
-        setError(getErrorMessage(err, "Failed to delete client"));
+        setError(getErrorMessage(err, "Failed to archive client"));
       }
     });
   }
@@ -157,11 +163,34 @@ function ClientRowActions({
             disabled={isPending}
             className="text-red-600 focus:text-red-600"
           >
-            <Trash2 className="mr-2 h-4 w-4" />
-            Delete Client
+            <Archive className="mr-2 h-4 w-4" />
+            Archive
           </DropdownMenuItem>
+          {canPurge ? (
+            <DropdownMenuItem
+              onClick={() => setPurgeOpen(true)}
+              disabled={isPending}
+              className="text-red-600 focus:text-red-600"
+            >
+              <Trash2 className="mr-2 h-4 w-4" />
+              Delete permanently…
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      {canPurge ? (
+        <PurgeClientDialog
+          clientId={purgeOpen ? client.id : null}
+          open={purgeOpen}
+          onOpenChange={setPurgeOpen}
+          onDeleted={setNotice}
+        />
+      ) : null}
+      {notice && (
+        <p role="status" className="max-w-[16rem] text-right text-xs text-emerald-700">
+          {notice}
+        </p>
+      )}
       {isSigningIn && <p className="text-right text-xs text-slate-500">Signing in…</p>}
       {error && (
         <p role="alert" className="max-w-[16rem] text-right text-xs text-red-600">
@@ -175,10 +204,13 @@ function ClientRowActions({
 export function ClientManagerTable({
   clients,
   canLoginAsClient = false,
+  canPurge = false,
 }: {
   clients: ClientManagerRow[];
   /** Super admins only. */
   canLoginAsClient?: boolean;
+  /** Super admins only: permanent delete. */
+  canPurge?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const lens = useOptionalAdminPortalLens()?.lens ?? "all";
@@ -311,7 +343,7 @@ export function ClientManagerTable({
                       <Button variant="outline" size="sm" asChild className="hidden lg:inline-flex">
                         <Link href={`/admin/clients/${client.id}`}>Workspace</Link>
                       </Button>
-                      <ClientRowActions client={client} canLoginAsClient={canLoginAsClient} />
+                      <ClientRowActions client={client} canLoginAsClient={canLoginAsClient} canPurge={canPurge} />
                     </div>
                   </TableCell>
                 </TableRow>
