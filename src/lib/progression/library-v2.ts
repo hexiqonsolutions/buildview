@@ -449,7 +449,225 @@ const SITE_WORKS: V2Phase[] = [
   },
 ];
 
+// ------------------------------------------------------------ Level types (migration 063)
+// Structure + finishing of one level weigh ~100 together, like a typical floor.
+
+const PARKING_FLOORING: V2Phase = {
+  name: "Parking flooring",
+  stage: "Flooring",
+  weight: 15,
+  steps: [
+    s("Floor hardener / trimix / VDF flooring"),
+    s("Epoxy or PU coating (if specified)"),
+    s("Ramps: grooved finish and drainage channels"),
+  ],
+};
+
+const PARKING_MARKINGS: V2Phase = {
+  name: "Markings and safety",
+  stage: "Markings",
+  weight: 10,
+  steps: [
+    s("Parking bay marking and numbering"),
+    s("Signage, convex mirrors and wheel stoppers"),
+    s("Column guards and column painting"),
+  ],
+};
+
+const PARKING_SERVICES: V2Phase = {
+  name: "Parking services",
+  stage: "Services",
+  weight: 20,
+  steps: [
+    s("Electrical: cable trays, lighting and DBs"),
+    s("Fire sprinklers and hydrant lines", [], true),
+    s("Drainage and plumbing lines (soffit-hung)"),
+  ],
+};
+
+const BASEMENT_STRUCTURE: V2Phase[] = [
+  {
+    name: "Excavation and shoring",
+    stage: "Excavation",
+    weight: 8,
+    steps: [
+      s("Excavation to formation level"),
+      s("Shoring / soil nailing / sheet piling"),
+      s("Dewatering system running"),
+      s("PCC below raft"),
+    ],
+  },
+  {
+    name: "Raft and below-raft waterproofing",
+    stage: "Raft",
+    weight: 14,
+    steps: [
+      s("Below-raft waterproofing membrane and protection screed", [], true),
+      s("Raft reinforcement and waterstops at construction joints", [], true),
+      s("Raft concreting and curing"),
+    ],
+  },
+  {
+    name: "Retaining walls",
+    stage: "Retaining walls",
+    weight: 10,
+    steps: [
+      s("Retaining wall reinforcement and formwork"),
+      s("Retaining wall concreting and curing"),
+      s("External waterproofing of retaining walls", [], true),
+      s("Backfilling and compaction"),
+    ],
+  },
+  {
+    name: "Basement slab",
+    stage: "Structure",
+    weight: 8,
+    steps: [
+      s("Column reinforcement, formwork and concreting"),
+      s("Slab staging, shuttering and reinforcement"),
+      s("Pre-pour inspection (structural, MEP, safety)", [], true),
+      s("Slab concreting and curing"),
+    ],
+  },
+];
+
+const BASEMENT_FINISHING: V2Phase[] = [
+  {
+    ...PARKING_SERVICES,
+    name: "Basement services",
+    steps: [
+      ...PARKING_SERVICES.steps,
+      s("Ventilation: jet fans and CO sensors"),
+      s("Sump pits and dewatering pumps tested", [], true),
+    ],
+  },
+  {
+    name: "Leak check and repairs",
+    stage: "Leak check",
+    weight: 10,
+    steps: [s("Leak inspection and water test of walls and slab", [], true), s("Crack and tie-hole grouting")],
+  },
+  PARKING_FLOORING,
+  { ...PARKING_MARKINGS, weight: 15, steps: [...PARKING_MARKINGS.steps, s("Fire exits, emergency lighting and signage")] },
+];
+
+const STILT_FINISHING: V2Phase[] = [
+  PARKING_SERVICES,
+  {
+    name: "Ceiling and wall finish",
+    stage: "Plaster",
+    weight: 15,
+    steps: [s("Soffit plaster / putty"), s("Column and wall plaster")],
+  },
+  PARKING_FLOORING,
+  {
+    name: "Entrance lobby",
+    stage: "Lobby",
+    weight: 10,
+    steps: [s("Lobby flooring and wall cladding"), s("Lobby false ceiling and lighting"), s("Lift lobby, letterboxes and signage")],
+  },
+  PARKING_MARKINGS,
+];
+
+const PODIUM_FINISHING: V2Phase[] = [
+  {
+    name: "Podium waterproofing",
+    stage: "Waterproofing",
+    weight: 20,
+    steps: [
+      s("Podium top waterproofing membrane", [], true),
+      s("Podium ponding test (72 hours)", [], true),
+      s("Protection screed and slope to drains"),
+    ],
+  },
+  { ...PARKING_SERVICES, weight: 15 },
+  PARKING_FLOORING,
+  {
+    name: "Podium top: landscape and amenities",
+    stage: "Amenities",
+    weight: 10,
+    steps: [s("Soil filling, drainage cell and planters"), s("Hardscape, paving and railings"), s("Amenity area finishes")],
+  },
+  PARKING_MARKINGS,
+];
+
+const REFUGE_FINISHING: V2Phase[] = [
+  {
+    name: "Walls and plaster",
+    stage: "Plaster",
+    weight: 20,
+    steps: [s("Blockwork as per fire plan"), s("Internal wall plaster")],
+  },
+  {
+    name: "Fire services",
+    stage: "Fire",
+    weight: 25,
+    steps: [
+      s("Fire-rated doors to staircase"),
+      s("Sprinklers, hydrant and hose reel", [], true),
+      s("Emergency lighting and signage"),
+      s("Refuge area marking"),
+    ],
+  },
+  {
+    name: "Flooring and paint",
+    stage: "Finishes",
+    weight: 15,
+    steps: [s("Flooring (IPS / tiles)"), s("Paint")],
+  },
+  {
+    name: "Railings and inspection",
+    stage: "Inspection",
+    weight: 10,
+    steps: [s("Railings / grills at openings"), s("Fire officer inspection", [], true)],
+  },
+];
+
+const TERRACE_STRUCTURE: V2Phase[] = [
+  {
+    name: "Parapet and headroom",
+    stage: "Structure",
+    weight: 15,
+    steps: [s("Parapet walls and coping"), s("Staircase headroom slab")],
+  },
+  {
+    name: "Lift machine room and tank structure",
+    stage: "Structure",
+    weight: 15,
+    steps: [s("Lift machine room / headroom structure"), s("Overhead water tank structure")],
+  },
+];
+
+/** Terrace waterproofing and the ponding test stay in each building's Outside list. */
+const TERRACE_FINISHING: V2Phase[] = [
+  {
+    name: "Terrace finishes",
+    stage: "Finishes",
+    weight: 25,
+    steps: [s("Terrace flooring / tiles at usable areas"), s("Railings and safety grills"), s("Terrace lighting and lightning arrestor connection")],
+  },
+  {
+    name: "Lift machine room and tanks",
+    stage: "LMR & tanks",
+    weight: 25,
+    steps: [s("LMR plaster, door and ventilation"), s("Lift machine installed"), s("Overhead tank access ladder and cover")],
+  },
+  {
+    name: "Solar and utilities",
+    stage: "Utilities",
+    weight: 20,
+    steps: [s("Solar panels / water heaters (if specified)"), s("Antenna, DTH and telecom"), s("Exhaust and vent pipe terminations")],
+  },
+];
+
 export const V2_TEMPLATES: readonly V2Template[] = [
+  { key: "pre_slab_basement_v2", method: "any", track: "pre_slab", name: "Structure (basement)", phases: BASEMENT_STRUCTURE },
+  { key: "post_slab_basement_v2", method: "any", track: "post_slab", name: "Finishing (basement)", phases: BASEMENT_FINISHING },
+  { key: "post_slab_stilt_v2", method: "any", track: "post_slab", name: "Finishing (stilt / parking)", phases: STILT_FINISHING },
+  { key: "post_slab_podium_v2", method: "any", track: "post_slab", name: "Finishing (podium)", phases: PODIUM_FINISHING },
+  { key: "post_slab_refuge_v2", method: "any", track: "post_slab", name: "Finishing (refuge floor)", phases: REFUGE_FINISHING },
+  { key: "pre_slab_terrace_v2", method: "any", track: "pre_slab", name: "Structure (terrace)", phases: TERRACE_STRUCTURE },
+  { key: "post_slab_terrace_v2", method: "any", track: "post_slab", name: "Finishing (terrace)", phases: TERRACE_FINISHING },
   { key: "pre_slab_v2", method: "conventional", track: "pre_slab", name: "Structure (conventional)", phases: CONVENTIONAL_STRUCTURE },
   { key: "post_slab_v2", method: "conventional", track: "post_slab", name: "Finishing (conventional)", phases: CONVENTIONAL_FINISHING },
   { key: "pre_slab_mivan_v2", method: "mivan", track: "pre_slab", name: "Structure (Mivan)", phases: aluminiumStructure("all") },

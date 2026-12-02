@@ -10,7 +10,9 @@ const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const arr = (a) => (a.length ? `ARRAY[${a.map(q).join(", ")}]::text[]` : "ARRAY[]::text[]");
 const out = [];
 
-for (const t of V2_TEMPLATES) {
+// Optional: only these template keys (node scripts/generate-v2-templates.cjs key1 key2 …).
+const only = new Set(process.argv.slice(2));
+for (const t of V2_TEMPLATES.filter((x) => only.size === 0 || only.has(x.key))) {
   const rows = v2Rows(t);
   out.push(`-- ${t.name} (${rows.length} steps)`);
   out.push(

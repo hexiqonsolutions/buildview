@@ -11,6 +11,7 @@ import {
   type V2Result,
 } from "@/lib/progression/v2-completion";
 import { FACADE_PHASE_STAGES, facadePercent, type FacadeCellRecord } from "@/lib/progression/facade";
+import { isLevelType, type LevelType } from "@/lib/progression/levels";
 
 /**
  * Progression v2 data: a project's Inside / Outside / Site checklists with
@@ -21,7 +22,7 @@ export type V2ProjectData = {
   version: number;
   split: Split;
   verifiedOnly: boolean;
-  floors: { id: string; name: string; buildingId: string; buildingName: string; sortKey: string }[];
+  floors: { id: string; name: string; buildingId: string; buildingName: string; sortKey: string; levelType: LevelType }[];
   buildings: { id: string; name: string }[];
   checklists: (V2Checklist & { id: string })[];
 };
@@ -49,7 +50,7 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
   const { data: floors } = buildingRows.length
     ? await admin
         .from("floors")
-        .select("id, name, building_id, sort_order")
+        .select("*")
         .in("building_id", buildingRows.map((b) => b.id))
         .is("deleted_at", null)
         .order("sort_order")
@@ -98,7 +99,9 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
   );
   const facadeRows = ((facadeRes as { data: unknown }).data ?? []) as Array<{ building_id: string; floor_id: string; elevation: string; stage: string }>;
   const floorIdsByBuilding = new Map<string, string[]>();
-  for (const f of (floors ?? []) as { id: string; building_id: string }[]) {
+  // The façade grid covers floors above ground: basements have no façade.
+  for (const f of (floors ?? []) as { id: string; building_id: string; level_type?: string | null }[]) {
+    if (f.level_type === "basement") continue;
     floorIdsByBuilding.set(f.building_id, [...(floorIdsByBuilding.get(f.building_id) ?? []), f.id]);
   }
   const facadeByBuilding = new Map<string, number | null>();
@@ -168,10 +171,11 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
     split: normaliseSplit(p.progress_split),
     verifiedOnly: p.progress_verified_only === true,
     buildings: buildingRows.map((b) => ({ id: b.id, name: b.name })),
-    floors: ((floors ?? []) as { id: string; name: string; building_id: string; sort_order: number }[])
+    floors: ((floors ?? []) as { id: string; name: string; building_id: string; sort_order: number; level_type?: string | null }[])
       .map((f) => ({
         id: f.id,
         name: f.name,
+        levelType: isLevelType(f.level_type) ? f.level_type : ("typical" as LevelType),
         buildingId: f.building_id,
         buildingName: buildingName.get(f.building_id) ?? "Building",
         sortKey: `${String(buildingOrder.get(f.building_id) ?? 0).padStart(4, "0")}:${String(f.sort_order).padStart(6, "0")}`,

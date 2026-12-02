@@ -624,3 +624,41 @@ test("v2 planned: phase dates drive the line; undated phases use the checklist's
   close(v2.groupPlanned([{ ...cl, plannedStart: "2026-12-20", plannedEnd: "2026-12-30" }], "2026-12-06"), 25, "with list fallback");
   assert.equal(v2.groupPlanned([{ ...cl, phases: [cl.phases[1]] }], "2026-12-06"), null);
 });
+
+// ---------------------------------------------------------------- level types (063)
+const levels = jiti(path.join(root, "src/lib/progression/levels.ts"));
+
+test("level lists: structure + finishing = 100 for each level type", () => {
+  const w = Object.fromEntries(lib2.V2_TEMPLATES.map((t) => [t.key, t.phases.reduce((s, p) => s + p.weight, 0)]));
+  for (const type of levels.LEVEL_TYPES) {
+    const pre = levels.levelTemplateKey(type, "pre_slab", "pre_slab_v2");
+    const post = levels.levelTemplateKey(type, "post_slab", "post_slab_v2");
+    assert.ok(w[pre] != null, `missing ${pre}`);
+    assert.ok(w[post] != null, `missing ${post}`);
+    assert.equal(w[pre] + w[post], 100, `${type}: ${pre} + ${post}`);
+  }
+});
+
+test("guessLevelType reads common floor names", () => {
+  const g = levels.guessLevelType;
+  assert.equal(g("B2"), "basement");
+  assert.equal(g("Lower Basement"), "basement");
+  assert.equal(g("Podium parking 1"), "podium");
+  assert.equal(g("P3"), "podium");
+  assert.equal(g("Stilt"), "stilt");
+  assert.equal(g("Ground Floor"), "ground");
+  assert.equal(g("Floor 7 (Refuge)"), "refuge");
+  assert.equal(g("Terrace"), "terrace");
+  assert.equal(g("Floor 12"), "typical");
+});
+
+test("quickSetupLevels: bottom to top, refuge floors marked", () => {
+  const out = levels.quickSetupLevels({ basements: 2, stilt: true, ground: true, podiums: 1, floors: 3, refuge: [2], terrace: true });
+  assert.deepEqual(
+    out.map((l) => `${l.name}:${l.type}`),
+    ["B2:basement", "B1:basement", "Stilt:stilt", "Ground:ground", "P1:podium", "Floor 1:typical", "Floor 2 (Refuge):refuge", "Floor 3:typical", "Terrace:terrace"]
+  );
+  const sorted = levels.sortLevels(out.map((l, i) => ({ levelType: l.type, sortOrder: 100 - i })).reverse());
+  assert.equal(sorted[0].levelType, "basement");
+  assert.equal(sorted.at(-1).levelType, "terrace");
+});

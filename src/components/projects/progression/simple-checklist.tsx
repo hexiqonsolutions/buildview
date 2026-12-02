@@ -45,6 +45,8 @@ import {
 } from "@/lib/actions/checklist";
 import { uploadStepPhoto } from "@/lib/progression/photo-upload";
 import { EditStepsDialog } from "@/components/projects/progression/edit-steps-dialog";
+import { EditLevelsDialog } from "@/components/projects/progression/edit-levels-dialog";
+import { LEVEL_TYPE_LABELS } from "@/lib/progression/levels";
 import { cn, formatDate } from "@/lib/utils";
 import { FACADE_ELEVATIONS, FACADE_ELEVATION_LABELS, FACADE_STAGES, facadeCredit, type FacadeElevation } from "@/lib/progression/facade";
 
@@ -82,6 +84,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
   const [photosFor, setPhotosFor] = useState<ChecklistStep | null>(null);
   const [picker, setPicker] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [editingLevels, setEditingLevels] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [planning, setPlanning] = useState<PlanTarget | null>(null);
@@ -314,10 +317,17 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
           <p className="text-xs text-slate-500">
             Project {pct(overview.percent)} = Inside {overview.split.inside}% · Outside {overview.split.outside}% · Site {overview.split.site}%
           </p>
-          {overview.canManage && view && view.lists.length > 0 ? (
-            <button type="button" onClick={() => setEditing(true)} className="min-h-9 rounded-md px-2 text-sm font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200">
-              Edit steps
-            </button>
+          {overview.canManage ? (
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => setEditingLevels(true)} className="min-h-9 rounded-md px-2 text-sm font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200">
+                Edit levels
+              </button>
+              {view && view.lists.length > 0 ? (
+                <button type="button" onClick={() => setEditing(true)} className="min-h-9 rounded-md px-2 text-sm font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200">
+                  Edit steps
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>
@@ -493,6 +503,19 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
           onSaved={(text) => {
             setToast({ kind: "ok", text });
             void refresh();
+          }}
+        />
+      ) : null}
+      {overview.canManage ? (
+        <EditLevelsDialog
+          projectId={projectId}
+          open={editingLevels}
+          onOpenChange={setEditingLevels}
+          onChanged={() => {
+            cacheRef.current.clear();
+            void loadOverview();
+            void loadList();
+            onChanged?.();
           }}
         />
       ) : null}
@@ -1168,8 +1191,8 @@ function PlacePicker({
   const [q, setQ] = useState("");
   const items =
     tab === "outside"
-      ? overview.buildings.map((b) => ({ id: b.id, label: b.name, group: "Buildings", percent: b.percent }))
-      : overview.floors.map((f) => ({ id: f.id, label: f.label, group: f.buildingName, percent: f.percent }));
+      ? overview.buildings.map((b) => ({ id: b.id, label: b.name, group: "Buildings", percent: b.percent, type: null as string | null }))
+      : overview.floors.map((f) => ({ id: f.id, label: f.label, group: f.buildingName, percent: f.percent, type: f.levelType === "typical" ? null : LEVEL_TYPE_LABELS[f.levelType] }));
   const shown = items.filter((i) => i.label.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -1191,7 +1214,10 @@ function PlacePicker({
           {shown.map((i) => (
             <li key={i.id}>
               <button type="button" onClick={() => onPick(i.id)} className="flex min-h-12 w-full items-center gap-3 py-2 text-left">
-                <span className="min-w-0 flex-1 truncate text-[15px] text-slate-900 dark:text-white">{i.label}</span>
+                <span className="min-w-0 flex-1 truncate text-[15px] text-slate-900 dark:text-white">
+                  {i.label}
+                  {i.type ? <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">{i.type}</span> : null}
+                </span>
                 <span className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                   <span className="block h-full rounded-full bg-[#4d7c0f]" style={{ width: `${Math.min(100, i.percent)}%` }} />
                 </span>

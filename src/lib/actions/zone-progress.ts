@@ -201,6 +201,12 @@ export async function getZoneProgress(projectId: string): Promise<ZoneProgressVi
           (buildingOrder.get(a.building_id) ?? 0) - (buildingOrder.get(b.building_id) ?? 0) ||
           (a.sort_order as number) - (b.sort_order as number)
       )
+      // Basements and parking levels have no flats or rooms: no zones (unless some were added before).
+      .filter(
+        (floor) =>
+          !["basement", "stilt", "podium"].includes(String((floor as { level_type?: string | null }).level_type ?? "typical")) ||
+          (results.get(floor.id as string)?.zones.length ?? 0) > 0
+      )
       .map((floor) => {
         const r = results.get(floor.id as string);
         const planPath = (floor as { plan_image_path?: string | null }).plan_image_path ?? null;

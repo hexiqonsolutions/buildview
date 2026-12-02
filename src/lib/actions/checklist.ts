@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import type { LevelType } from "@/lib/progression/levels";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
 import { canViewProject, getActiveActor } from "@/lib/auth/project-access";
 import { canEditProgression, canVerifyProgression, canViewProgression, isBuildViewStaffRole } from "@/lib/auth/roles";
@@ -83,7 +84,7 @@ export type ChecklistOverview = {
   percent: number;
   parts: { inside: number; outside: number; site: number };
   split: { inside: number; outside: number; site: number };
-  floors: { id: string; label: string; buildingName: string; percent: number }[];
+  floors: { id: string; label: string; buildingName: string; percent: number; levelType: LevelType }[];
   buildings: { id: string; name: string; percent: number }[];
   /** Structure, Finishing, Outside and Site across the project, for the overview. */
   stages: ChecklistStageSummary[];
@@ -176,7 +177,7 @@ export async function getChecklistOverview(projectId: string): Promise<Result<Ch
         percent: r.actual,
         parts: { inside: r.parts.inside.actual, outside: r.parts.outside.actual, site: r.parts.site.actual },
         split: r.split,
-        floors: data.floors.map((f) => ({ id: f.id, label: `${f.buildingName} · ${f.name}`, buildingName: f.buildingName, percent: floorPct.get(f.id) ?? 0 })),
+        floors: data.floors.map((f) => ({ id: f.id, label: `${f.buildingName} · ${f.name}`, buildingName: f.buildingName, percent: floorPct.get(f.id) ?? 0, levelType: f.levelType })),
         buildings: data.buildings.map((b) => ({ id: b.id, name: b.name, percent: buildingPct.get(b.id) ?? 0 })),
         stages: (() => {
           const count = (lists: typeof data.checklists) => {
@@ -245,13 +246,16 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
         .select("progression_id, phase_number, planned_start, planned_end")
         .in("progression_id", progRows.map((p) => p.id)),
       sc.kind === "building"
-        ? admin.from("floors").select("id, name, sort_order").eq("building_id", sc.buildingId).is("deleted_at", null).order("sort_order")
+        ? admin.from("floors").select("*").eq("building_id", sc.buildingId).is("deleted_at", null).order("sort_order")
         : Promise.resolve({ data: [] as { id: string; name: string; sort_order: number }[] }),
       sc.kind === "building"
         ? admin.from("facade_cells" as never).select("floor_id, elevation, stage").eq("building_id", sc.buildingId)
         : Promise.resolve({ data: [] as unknown[], error: null }),
     ]);
-    const facadeFloors = ((facadeFloorsRes.data ?? []) as { id: string; name: string; sort_order: number }[]).slice().reverse();
+    // Basements have no façade.
+    const facadeFloors = ((facadeFloorsRes.data ?? []) as { id: string; name: string; sort_order: number; level_type?: string | null }[])
+      .filter((f) => f.level_type !== "basement")
+      .reverse();
     const facadeCells = (((facadeCellsRes as { data: unknown }).data ?? []) as Array<{ floor_id: string; elevation: string; stage: string }>).map((c) => ({
       floorId: c.floor_id,
       elevation: c.elevation,
