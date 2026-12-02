@@ -70,7 +70,7 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
   const progIds = progRows.map((r) => r.id);
   const templateIds = [...new Set(progRows.map((r) => r.template_id))];
 
-  const [stepsRes, tplRes, facadeRes] = await Promise.all([
+  const [stepsRes, tplRes, facadeRes, phasePlanRes] = await Promise.all([
     progIds.length
       ? fetchAllRows((a, b) =>
           admin
@@ -86,7 +86,16 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
       : Promise.resolve({ data: [] as unknown[] }),
     // Façade grid (migration 062); missing table = no façade data.
     admin.from("facade_cells" as never).select("building_id, floor_id, elevation, stage").eq("project_id", projectId),
+    // Phase dates (migration 061).
+    progIds.length
+      ? admin.from("progression_phase_schedules" as never).select("progression_id, phase_number, planned_start, planned_end").in("progression_id", progIds)
+      : Promise.resolve({ data: [] as unknown[], error: null }),
   ]);
+  const phasePlans = new Map(
+    (((phasePlanRes as { data: unknown }).data ?? []) as Array<{ progression_id: string; phase_number: number; planned_start: string | null; planned_end: string | null }>).map(
+      (x) => [`${x.progression_id}:${x.phase_number}`, x]
+    )
+  );
   const facadeRows = ((facadeRes as { data: unknown }).data ?? []) as Array<{ building_id: string; floor_id: string; elevation: string; stage: string }>;
   const floorIdsByBuilding = new Map<string, string[]>();
   for (const f of (floors ?? []) as { id: string; building_id: string }[]) {
@@ -125,7 +134,15 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
         r.track === "external" && r.building_id && FACADE_PHASE_STAGES.includes(t.phase_stage ?? "")
           ? (facadeByBuilding.get(r.building_id) ?? null)
           : null;
-      const phase = phases.get(t.phase_number) ?? { number: t.phase_number, weight: Number(t.phase_weight ?? 0), steps: [], override: facade };
+      const plan = phasePlans.get(`${r.id}:${t.phase_number}`);
+      const phase = phases.get(t.phase_number) ?? {
+        number: t.phase_number,
+        weight: Number(t.phase_weight ?? 0),
+        steps: [],
+        override: facade,
+        plannedStart: plan?.planned_start ?? null,
+        plannedEnd: plan?.planned_end ?? null,
+      };
       phase.steps.push({
         status: (raw.status as "pending" | "in_progress" | "completed") ?? "pending",
         doneDate: raw.work_date ?? (raw.ended_at ?? raw.completed_at)?.slice(0, 10) ?? null,

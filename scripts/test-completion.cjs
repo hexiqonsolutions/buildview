@@ -610,3 +610,17 @@ test("v2: a phase override (façade grid) replaces the steps' %", () => {
   const r = v2.v2ProjectCompletion({ checklists: [b], floorIds: [], buildingIds: ["B"], split: { inside: 70, outside: 20, site: 10 }, date: "2026-12-02" });
   close(r.parts.outside.actual, 80, "outside = (100 + 60) / 2");
 });
+
+test("v2 planned: phase dates drive the line; undated phases use the checklist's dates", () => {
+  const st = { status: "pending", doneDate: null, verified: false, na: false };
+  const cl = { scope: "floor", floorId: "F1", buildingId: "B", track: "post_slab", plannedStart: null, plannedEnd: null,
+    phases: [
+      { number: 1, weight: 50, steps: [st], plannedStart: "2026-12-01", plannedEnd: "2026-12-11" },
+      { number: 2, weight: 50, steps: [st] },
+    ] };
+  // Only phase 1 has dates: halfway on Dec 6.
+  close(v2.groupPlanned([cl], "2026-12-06"), 50, "phase 1 only");
+  // Checklist dates cover phase 2: not started yet on Dec 6.
+  close(v2.groupPlanned([{ ...cl, plannedStart: "2026-12-20", plannedEnd: "2026-12-30" }], "2026-12-06"), 25, "with list fallback");
+  assert.equal(v2.groupPlanned([{ ...cl, phases: [cl.phases[1]] }], "2026-12-06"), null);
+});

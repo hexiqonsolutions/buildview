@@ -30,13 +30,11 @@ import {
   getStepPhotos,
   setChecklistStepNa,
   setChecklistEvidence,
-  setChecklistSchedule,
   setPhaseSchedule,
   setFacadeCell,
   type ChecklistFacade,
   updateChecklistStep,
   verifyChecklistStep,
-  type ChecklistList,
   type ChecklistPhase,
   type ChecklistScan,
   type ChecklistOverview,
@@ -324,18 +322,6 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
         </div>
       </div>
 
-      {view && view.lists.length > 0 ? <ListsCard
-          lists={view.lists}
-          canEdit={canEdit}
-          onPlan={(l) =>
-            setPlanning({
-              name: l.name,
-              start: l.plannedStart,
-              end: l.plannedEnd,
-              save: (start, end) => setChecklistSchedule({ projectId, progressionId: l.progressionId, start, end }),
-            })
-          }
-        /> : null}
 
       {tab === "outside" && view?.facade && view.facade.floors.length > 0 ? (
         <FacadeGrid facade={view.facade} canEdit={canEdit} onSet={(floor, elevation, stage) => void setFacade(floor, elevation, stage)} />
@@ -554,35 +540,6 @@ function scheduleStatusLabel(actual: number | null, planned: number | null): { t
     : { text: `Behind ${Math.round(planned - actual)} pts`, tone: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100" };
 }
 
-/** Each list here (Structure / Finishing, Outside, Site): actual vs planned and its dates. */
-function ListsCard({ lists, canEdit, onPlan }: { lists: ChecklistList[]; canEdit: boolean; onPlan: (list: ChecklistList) => void }) {
-  return (
-    <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-      {lists.map((l) => {
-        const status = scheduleStatusLabel(l.percent, l.plannedPercent);
-        return (
-          <div key={l.progressionId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-slate-900 dark:text-white">{l.name}</p>
-              <p className="text-xs text-slate-500">
-                {l.plannedStart && l.plannedEnd ? `Plan ${formatDate(l.plannedStart)} – ${formatDate(l.plannedEnd)}` : "No planned dates"}
-                {l.plannedPercent != null ? ` · planned ${Math.round(l.plannedPercent)}% today` : ""}
-              </p>
-            </div>
-            <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-white">{pct(l.percent)}</span>
-            {status ? <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", status.tone)}>{status.text}</span> : null}
-            {canEdit ? (
-              <button type="button" onClick={() => onPlan(l)} className="min-h-9 rounded-md px-2 text-sm font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200">
-                Plan dates
-              </button>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** External plaster by elevation × floor: tap a cell as the scaffold comes down. */
 function FacadeGrid({
   facade,
@@ -744,7 +701,9 @@ function ScheduleDialog({ target, onClose, onSaved }: { target: PlanTarget | nul
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>Plan dates</DialogTitle>
-          <DialogDescription>{target?.name}: planned % rises evenly from the start to the finish date.</DialogDescription>
+          <DialogDescription>
+            {target?.name}: planned % for this phase rises evenly from start to finish. The floor&apos;s planned line and On track / Behind follow these dates.
+          </DialogDescription>
         </DialogHeader>
         <label className="grid gap-1 text-sm">
           <span className="font-medium text-slate-700 dark:text-slate-300">Start</span>

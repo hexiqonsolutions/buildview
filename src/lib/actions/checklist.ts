@@ -821,6 +821,18 @@ export async function setPhaseSchedule(input: unknown): Promise<Result<{ ok: tru
       if (/progression_phase_schedules/.test(error.message ?? "")) throw new PublicError("Phase dates need database migration 061. Run it in Supabase first.");
       throw error;
     }
+    // The checklist's own dates follow its phases: first start to last finish.
+    const { data: all } = await admin
+      .from("progression_phase_schedules" as never)
+      .select("planned_start, planned_end")
+      .eq("progression_id", d.progressionId);
+    const rows = (all ?? []) as { planned_start: string | null; planned_end: string | null }[];
+    const starts = rows.map((x) => x.planned_start).filter((x): x is string => Boolean(x)).sort();
+    const ends = rows.map((x) => x.planned_end).filter((x): x is string => Boolean(x)).sort();
+    await admin
+      .from("project_progressions")
+      .update({ planned_start_date: starts[0] ?? null, planned_end_date: ends.at(-1) ?? null, updated_by: actor.userId } as never)
+      .eq("id", d.progressionId);
     return { ok: true, data: { ok: true } };
   } catch (err) {
     return fail("phaseSchedule", err, "Could not save the dates.");

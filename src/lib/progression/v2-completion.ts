@@ -26,6 +26,9 @@ export type V2Phase = {
   steps: V2StepRecord[];
   /** % from elsewhere (the façade grid) that replaces the steps' %. */
   override?: number | null;
+  /** Planned dates of this phase (migration 061); else the checklist's dates. */
+  plannedStart?: string | null;
+  plannedEnd?: string | null;
 };
 
 export type V2Checklist = {
@@ -70,14 +73,21 @@ export function groupPercent(lists: V2Checklist[], date: string | null = null, v
   return weightedRollup(weightedParts(lists, date, verifiedOnly));
 }
 
-/** Planned % of a group: each checklist's date line, weighted by its phase weights. */
+/**
+ * Planned % of a group: each phase's date line (its own dates, else its
+ * checklist's), weighted by phase weight. Phases with no dates are left out.
+ */
 export function groupPlanned(lists: V2Checklist[], date: string): number | null {
-  return weightedRollup(
-    lists.map((cl) => ({
-      percent: plannedPercent(date, cl.plannedStart, cl.plannedEnd),
-      weight: cl.phases.reduce((sum, p) => sum + (p.steps.some((s) => !s.na) ? p.weight : 0), 0),
-    }))
-  );
+  const parts: { percent: number; weight: number }[] = [];
+  for (const cl of lists) {
+    for (const p of cl.phases) {
+      if (p.weight <= 0 || (!p.steps.some((s) => !s.na) && p.override == null)) continue;
+      const own = p.plannedStart && p.plannedEnd;
+      const value = plannedPercent(date, own ? p.plannedStart : cl.plannedStart, own ? p.plannedEnd : cl.plannedEnd);
+      if (value != null) parts.push({ percent: value, weight: p.weight });
+    }
+  }
+  return weightedRollup(parts);
 }
 
 export function normaliseSplit(raw: unknown): Split {
