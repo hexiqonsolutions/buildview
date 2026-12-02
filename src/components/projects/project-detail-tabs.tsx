@@ -81,13 +81,6 @@ const ProjectIssuesSection = dynamic(
     ),
   { loading: () => <TabLoading /> }
 );
-const ProjectInvoicesSection = dynamic(
-  () =>
-    import("@/components/projects/project-invoices-section").then(
-      (mod) => mod.ProjectInvoicesSection
-    ),
-  { loading: () => <TabLoading /> }
-);
 const ProjectSitePhotosSection = dynamic(
   () =>
     import("@/components/projects/project-site-photos-section").then(
@@ -143,7 +136,8 @@ interface ProjectDetailTabsProps {
   timeline: TimelineEventWithRelations[];
   /** Checklist work by place and day (progression v2), shown on the Timeline only. */
   progressionTimeline?: TimelineEventWithRelations[];
-  invoices: Invoice[];
+  /** Unused: invoices live on their own page, not in a project tab. */
+  invoices?: Invoice[];
   team?: ProjectTeamMember[];
   variant?: "ops" | "intel";
   projectId?: string;
@@ -154,7 +148,7 @@ interface ProjectDetailTabsProps {
   allowIssueStatusUpdate?: boolean;
   /** Any project-connected client role can report issues */
   allowCreateIssue?: boolean;
-  /** Client Admin only — invoices tab */
+  /** Unused: invoices live on their own page, not in a project tab. */
   allowInvoices?: boolean;
   /** Show upload actions inside individual tabs */
   canUploadContent?: boolean;
@@ -186,7 +180,6 @@ export function ProjectDetailTabs({
   issues,
   timeline,
   progressionTimeline = [],
-  invoices,
   team = [],
   variant = "ops",
   projectId,
@@ -194,7 +187,6 @@ export function ProjectDetailTabs({
   canUploadMatterport = false,
   allowIssueStatusUpdate = false,
   allowCreateIssue = false,
-  allowInvoices = false,
   canUploadContent = false,
   media,
   progression = null,
@@ -236,7 +228,7 @@ export function ProjectDetailTabs({
     ...(propertyTab ? [{ id: "property", label: "Property details" }] : []),
     { id: "scans", label: isPortfolioIntel ? "Walkthroughs" : "Scans", badge: tours.length },
     // Order: Overview, Scans, Progression, Timeline, Reports & Documents,
-    // Site Images, Team, Issues; then Buildings (staff) and Invoices.
+    // Site Images, Team, Issues; then Buildings (staff). Invoices have their own page.
     ...(showConstructionTabs
       ? [
           ...(showProgression && progression
@@ -262,13 +254,6 @@ export function ProjectDetailTabs({
     ...(showConstructionTabs ? [{ id: "issues", label: "Issues", badge: issues.length }] : []),
     ...(variant === "ops"
       ? [{ id: "spatial", label: "Buildings", badge: spatialHierarchy?.buildings.length }]
-      : []),
-    ...(showConstructionTabs
-      ? [
-          ...(allowInvoices
-            ? [{ id: "invoices", label: "Invoices", badge: invoices.length }]
-            : []),
-        ]
       : []),
   ];
 
@@ -501,12 +486,6 @@ export function ProjectDetailTabs({
               projectId={projectId}
             />
           </TabPanel>
-
-          {allowInvoices && (
-            <TabPanel value="invoices" className="mt-6">
-              <ProjectInvoicesSection invoices={invoices} />
-            </TabPanel>
-          )}
         </>
       )}
     </TabWorkspace>
