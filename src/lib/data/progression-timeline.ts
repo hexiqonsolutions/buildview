@@ -13,12 +13,17 @@ import { STORAGE_BUCKETS, type TimelineEventWithRelations } from "@/lib/types";
 
 export const PROGRESSION_EVENT_PREFIX = "progression:";
 
+/** A Timeline entry built from the checklist, with its counts for summaries. */
+export type ProgressionTimelineEvent = TimelineEventWithRelations & {
+  checklist: { place: string; done: number; started: number; checked: number; fixing: number; undone: number };
+};
+
 type LogRow = { progression_id: string; step_id: string; action: string; work_date: string | null; actor_id: string | null; created_at: string };
 type ProgRow = { id: string; floor_id: string | null; building_id: string | null; template_id: string };
 
 const indiaDate = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-export async function getProgressionTimeline(projectId: string): Promise<TimelineEventWithRelations[]> {
+export async function getProgressionTimeline(projectId: string): Promise<ProgressionTimelineEvent[]> {
   try {
     const admin = createServiceRoleClient();
     const { data: progs } = await admin.from("project_progressions").select("id, floor_id, building_id, template_id").eq("project_id", projectId);
@@ -100,7 +105,7 @@ export async function getProgressionTimeline(projectId: string): Promise<Timelin
     const photoUrl = new Map(photoRows.map((p, i) => [p.id, signed[i]?.signedUrl ?? ""]));
 
     const titles = (ids: string[]) => ids.map((id) => stepTitle.get(id) ?? "Step").join("; ");
-    const out: TimelineEventWithRelations[] = [];
+    const out: ProgressionTimelineEvent[] = [];
     for (const [key, g] of groups) {
       const done = [...g.last].filter(([, a]) => a === "ended").map(([id]) => id);
       const started = [...g.last].filter(([, a]) => a === "started").map(([id]) => id);
@@ -155,7 +160,8 @@ export async function getProgressionTimeline(projectId: string): Promise<Timelin
         updated_at: g.lastAt,
         deleted_at: null,
         timeline_photos: photos,
-      } as unknown as TimelineEventWithRelations);
+        checklist: { place: where, done: done.length, started: started.length, checked: checked.length, fixing: fix.length, undone: undone.length },
+      } as unknown as ProgressionTimelineEvent);
     }
     return out;
   } catch (err) {

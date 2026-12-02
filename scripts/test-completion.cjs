@@ -662,3 +662,66 @@ test("quickSetupLevels: bottom to top, refuge floors marked", () => {
   assert.equal(sorted[0].levelType, "basement");
   assert.equal(sorted.at(-1).levelType, "terrace");
 });
+
+// ---------------------------------------------------------------- site summary
+const sum = jiti(path.join(root, "src/lib/summary/site-summary.ts"));
+const baseSummary = {
+  projectName: "Nahur",
+  today: "2026-12-02",
+  progression: {
+    actual: 44,
+    planned: 60,
+    floors: [
+      { name: "Tower A · Floor 1", actual: 40, planned: 75, inProgress: 2 },
+      { name: "Tower A · Floor 2", actual: 50, planned: 55, inProgress: 0 },
+    ],
+    pendingReviewCount: 3,
+  },
+  checklistDays: [
+    { date: "2026-11-30", place: "Tower A · Floor 1", done: 3, started: 1, checked: 1, fixing: 1 },
+    { date: "2026-11-20", place: "Tower A · Floor 2", done: 9, started: 0, checked: 0, fixing: 0 },
+  ],
+  issues: [
+    { id: "1", title: "hava nai yet 5th floor la", priority: "high", status: "open", created_at: "2026-10-29T10:00:00Z" },
+    { id: "2", title: "Hava nai yet 5th floor la ", priority: "high", status: "open", created_at: "2026-10-29T11:00:00Z" },
+    { id: "3", title: "tasting", priority: "low", status: "open", created_at: "2026-10-29T10:00:00Z" },
+    { id: "4", title: "fixed", priority: "critical", status: "resolved", created_at: "2026-10-29T10:00:00Z" },
+  ],
+  scans: [{ name: "Floor 8 & 9", date: "2026-11-27" }],
+  reports: [],
+};
+
+test("site summary: headline compares actual with plan and names the furthest-behind floor", () => {
+  const s = sum.buildSiteSummary(baseSummary);
+  assert.match(s.headline, /44% done against 60% planned, 16 pts behind/);
+  assert.match(s.headline, /Tower A · Floor 1 \(40% of 75% planned\)/);
+  assert.deepEqual(s.status, { tone: "behind", label: "Behind 16 pts" });
+});
+
+test("site summary: this week counts only the last 7 days", () => {
+  const s = sum.buildSiteSummary(baseSummary);
+  assert.equal(s.thisWeek[0].text, "Checklist: 3 steps done, 1 started, 1 checked across 1 place (Tower A · Floor 1).");
+  assert.ok(s.thisWeek.some((i) => i.text.startsWith("New scan: Floor 8 & 9")));
+});
+
+test("site summary: duplicate issues merge, resolved ones drop, each fact once", () => {
+  const s = sum.buildSiteSummary(baseSummary);
+  const issueLines = s.watchOut.filter((i) => /hava nai/i.test(i.text));
+  assert.equal(issueLines.length, 1);
+  assert.match(issueLines[0].text, /\(×2\): high, open 34 days/);
+  assert.ok(!s.watchOut.some((i) => /fixed/.test(i.text)));
+  assert.ok(s.watchOut.some((i) => i.text === "1 other issue open for more than 2 weeks."));
+  assert.ok(s.watchOut.some((i) => i.text === "1 step sent back for fixing in the last 2 weeks."));
+  // Floor 2 is only 5 pts behind: not flagged.
+  assert.ok(!s.watchOut.some((i) => /Floor 2/.test(i.text)));
+  assert.ok(s.nextUp.some((i) => i.text === "3 steps done and waiting for a check."));
+  assert.ok(s.nextUp.some((i) => /Tower A · Floor 1 \(2\)/.test(i.text)));
+});
+
+test("site summary: no plan and no activity", () => {
+  const s = sum.buildSiteSummary({ ...baseSummary, progression: { ...baseSummary.progression, planned: null, floors: [] }, checklistDays: [], scans: [] });
+  assert.equal(s.status.tone, "unplanned");
+  assert.ok(s.watchOut[0].text.startsWith("No site activity"));
+  assert.ok(s.nextUp.some((i) => /Plan phase dates/.test(i.text)));
+  assert.ok(s.nextUp.some((i) => /first 360° scan/.test(i.text)));
+});
