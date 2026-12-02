@@ -235,13 +235,10 @@ export function ProjectDetailTabs({
     { id: "overview", label: "Overview" },
     ...(propertyTab ? [{ id: "property", label: "Property details" }] : []),
     { id: "scans", label: isPortfolioIntel ? "Walkthroughs" : "Scans", badge: tours.length },
-    ...(variant === "ops"
-      ? [{ id: "spatial", label: "Buildings", badge: spatialHierarchy?.buildings.length }]
-      : []),
+    // Order: Overview, Scans, Progression, Timeline, Reports & Documents,
+    // Site Images, Team, Issues; then Buildings (staff) and Invoices.
     ...(showConstructionTabs
       ? [
-          { id: "photos", label: "Site Images", badge: sitePhotoCount },
-          { id: "timeline", label: "Timeline", badge: timelineAll.length },
           ...(showProgression && progression
             ? [
                 {
@@ -254,15 +251,20 @@ export function ProjectDetailTabs({
                 },
               ]
             : []),
+          { id: "timeline", label: "Timeline", badge: timelineAll.length },
         ]
       : []),
     showConstructionTabs
       ? { id: "documents", label: "Reports & Documents", badge: reports.length + documents.length }
       : { id: "documents", label: "Documents", badge: documents.length },
+    ...(showConstructionTabs ? [{ id: "photos", label: "Site Images", badge: sitePhotoCount }] : []),
     { id: "team", label: "Team", badge: team.length },
+    ...(showConstructionTabs ? [{ id: "issues", label: "Issues", badge: issues.length }] : []),
+    ...(variant === "ops"
+      ? [{ id: "spatial", label: "Buildings", badge: spatialHierarchy?.buildings.length }]
+      : []),
     ...(showConstructionTabs
       ? [
-          { id: "issues", label: "Issues", badge: issues.length },
           ...(allowInvoices
             ? [{ id: "invoices", label: "Invoices", badge: invoices.length }]
             : []),
