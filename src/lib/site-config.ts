@@ -1,5 +1,23 @@
 import { solutions } from "@/lib/marketing/solutions";
 
+/**
+ * Public origin of the site, with no trailing slash, so `${url}/path` never
+ * becomes `//path` (a redirecting URL that Google will not index).
+ * Order: explicit env, then Vercel's production domain (the custom domain once
+ * one is attached), then localhost. Never fall back to a domain we do not own.
+ */
+function resolveSiteUrl(): string {
+  const vercelHost =
+    process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL ??
+    process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const raw =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    (vercelHost ? `https://${vercelHost}` : "") ||
+    "http://localhost:3000";
+  return raw.trim().replace(/\/+$/, "");
+}
+
 export const siteConfig = {
   name: "BuildView",
   brand: {
@@ -18,10 +36,7 @@ export const siteConfig = {
   socialProofLine: "Built for builders, real estate teams, architects and interior designers.",
   description:
     "Show sites, flats and finished interiors as 360° walkthroughs. Track construction progress, sell properties faster and win design clients. Book a demo.",
-  url:
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    process.env.NEXT_PUBLIC_APP_URL ??
-    "https://buildview.in",
+  url: resolveSiteUrl(),
   seo: {
     title: "BuildView | 360° Walkthroughs for Construction, Real Estate & Interiors",
     ogTitle: "BuildView | 360° Walkthroughs for Construction, Real Estate & Interiors",

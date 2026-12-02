@@ -8,7 +8,10 @@ const contactSchema = {
     ? {
         address: {
           "@type": "PostalAddress",
-          streetAddress: siteConfig.contact.address,
+          streetAddress: "Lok Upvan Phase 2",
+          addressLocality: "Thane",
+          addressRegion: "Maharashtra",
+          addressCountry: "IN",
         },
       }
     : {}),
@@ -26,6 +29,22 @@ export function JsonLd() {
         ...contactSchema,
         description: siteConfig.description,
         logo: `${siteConfig.url}${siteConfig.brand.logoRaster}`,
+        slogan: siteConfig.tagline,
+        areaServed: { "@type": "Country", name: "India" },
+        knowsAbout: [
+          "360° construction site documentation",
+          "Construction progress tracking",
+          "Real estate virtual tours",
+          "Interior design virtual portfolios",
+        ],
+        contactPoint: {
+          "@type": "ContactPoint",
+          contactType: "sales",
+          telephone: siteConfig.contact.phone,
+          email: siteConfig.contact.email,
+          areaServed: "IN",
+          availableLanguage: ["English", "Hindi", "Marathi"],
+        },
         sameAs: [siteConfig.instagram.url, ...Object.values(siteConfig.social).filter(Boolean)].filter(
           (value, index, list) => list.indexOf(value) === index
         ),

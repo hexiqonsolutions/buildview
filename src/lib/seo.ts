@@ -56,6 +56,13 @@ export const defaultMetadata: Metadata = {
     description: siteConfig.description,
     images: [ogImage.url],
   },
+  verification: {
+    // Paste the token from Search Console / Bing Webmaster ("HTML tag" method) into Vercel env.
+    google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || undefined,
+    other: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
+      ? { "msvalidate.01": process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION }
+      : undefined,
+  },
   robots: {
     index: true,
     follow: true,
