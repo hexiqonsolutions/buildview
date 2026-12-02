@@ -157,3 +157,49 @@ export function buildSiteSummary(input: SiteSummaryInput): SiteSummary {
 
   return { headline, status, thisWeek, watchOut, nextUp };
 }
+
+/** Same facts on the page and on the server (for the AI-written version). */
+export function siteSummaryInputFrom(a: {
+  projectName: string;
+  today: string;
+  progression: {
+    completion: { actual: number; planned: number | null; floors: { floorId: string; actual: number; planned: number | null }[] };
+    combinedFloors: { floorId: string; buildingName: string; floorName: string; inProgressCount: number }[];
+    pendingReviewCount: number;
+  } | null;
+  progressionTimeline: { event_date: string }[];
+  issues: { id: string; title: string; priority: string; status: string; created_at: string }[];
+  tours: { name: string; capture_date: string | null; created_at: string }[];
+  reports: { title: string; report_date: string | null; created_at: string }[];
+}): SiteSummaryInput {
+  const names = new Map((a.progression?.combinedFloors ?? []).map((f) => [f.floorId, f]));
+  return {
+    projectName: a.projectName,
+    today: a.today,
+    progression: a.progression
+      ? {
+          actual: a.progression.completion.actual,
+          planned: a.progression.completion.planned,
+          floors: a.progression.completion.floors.map((f) => {
+            const meta = names.get(f.floorId);
+            return {
+              name: meta ? `${meta.buildingName} · ${meta.floorName}` : "A floor",
+              actual: f.actual,
+              planned: f.planned,
+              inProgress: meta?.inProgressCount ?? 0,
+            };
+          }),
+          pendingReviewCount: a.progression.pendingReviewCount,
+        }
+      : null,
+    checklistDays: a.progressionTimeline.flatMap((e) => {
+      const c = (e as { checklist?: { place: string; done: number; started: number; checked: number; fixing: number } }).checklist;
+      return c ? [{ date: e.event_date, place: c.place, done: c.done, started: c.started, checked: c.checked, fixing: c.fixing }] : [];
+    }),
+    issues: a.issues.map((i) => ({ id: i.id, title: i.title, priority: i.priority, status: i.status, created_at: i.created_at })),
+    scans: a.tours.map((t) => ({ name: t.name, date: t.capture_date ?? t.created_at })),
+    reports: a.reports.map((r) => ({ title: r.title, date: r.report_date ?? r.created_at })),
+  };
+}
+
+export const indiaToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { TabWorkspace, TabPanel } from "@/components/patterns/tab-workspace";
 import { ProjectOverview } from "@/components/projects/project-overview";
 import { SiteSummaryPanel } from "@/components/projects/site-summary-panel";
-import { buildSiteSummary } from "@/lib/summary/site-summary";
+import { buildSiteSummary, indiaToday, siteSummaryInputFrom } from "@/lib/summary/site-summary";
 import { isOpenIssueStatus } from "@/lib/issues/status";
 import { useOptionalPortalWorkspace } from "@/components/portal/workspace/portal-workspace-provider";
 import type { ProjectMediaGroups } from "@/lib/project-media";
@@ -260,37 +260,21 @@ export function ProjectDetailTabs({
   const uploadHref = projectId ? `/dashboard/projects/${projectId}/upload` : null;
 
   // "This week on site" from the checklist, plan, scans, issues and reports.
-  const siteSummary = useMemo(() => {
-    const names = new Map((progression?.combinedFloors ?? []).map((f) => [f.floorId, f]));
-    return buildSiteSummary({
-      projectName,
-      today: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
-      progression:
-        showProgression && progression
-          ? {
-              actual: progression.completion.actual,
-              planned: progression.completion.planned,
-              floors: progression.completion.floors.map((f) => {
-                const meta = names.get(f.floorId);
-                return {
-                  name: meta ? `${meta.buildingName} · ${meta.floorName}` : "A floor",
-                  actual: f.actual,
-                  planned: f.planned,
-                  inProgress: meta?.inProgressCount ?? 0,
-                };
-              }),
-              pendingReviewCount: progression.pendingReviewCount,
-            }
-          : null,
-      checklistDays: progressionTimeline.flatMap((e) => {
-        const c = (e as { checklist?: { place: string; done: number; started: number; checked: number; fixing: number } }).checklist;
-        return c ? [{ date: e.event_date, ...c }] : [];
-      }),
-      issues: issues.map((i) => ({ id: i.id, title: i.title, priority: i.priority, status: i.status, created_at: i.created_at })),
-      scans: tours.map((t) => ({ name: t.name, date: t.capture_date ?? t.created_at })),
-      reports: reports.map((rep) => ({ title: rep.title, date: rep.report_date ?? rep.created_at })),
-    });
-  }, [projectName, progression, showProgression, progressionTimeline, issues, tours, reports]);
+  const siteSummary = useMemo(
+    () =>
+      buildSiteSummary(
+        siteSummaryInputFrom({
+          projectName,
+          today: indiaToday(),
+          progression: showProgression && progression ? progression : null,
+          progressionTimeline,
+          issues,
+          tours,
+          reports,
+        })
+      ),
+    [projectName, progression, showProgression, progressionTimeline, issues, tours, reports]
+  );
 
   // Interior + Real Estate portals: a single showcase page, no tab bar.
   // Walkthroughs live in the embedded panel; documents have their own nav page.
@@ -341,7 +325,7 @@ export function ProjectDetailTabs({
 
         {isPortfolioIntel && !property && media ? <ProjectMediaShowcase media={media} /> : null}
 
-        {showConstructionTabs ? <SiteSummaryPanel summary={siteSummary} /> : null}
+        {showConstructionTabs ? <SiteSummaryPanel summary={siteSummary} projectId={projectId} /> : null}
 
         {showConstructionTabs && (
           <ProjectOverview
