@@ -112,23 +112,23 @@ export function buildSiteSummary(input: SiteSummaryInput): SiteSummary {
   // ---------------------------------------------------------- watch out
   const watchOut: SiteSummaryItem[] = [];
   if (!thisWeek.length) watchOut.push({ text: "No site activity recorded in the last 7 days.", level: "medium" });
-  for (const f of behindFloors.slice(0, 3)) {
+  for (const f of behindFloors.slice(0, 2)) {
     watchOut.push({ text: `${f.name} is ${Math.round(f.planned! - f.actual)} pts behind (${pct(f.actual)} of ${pct(f.planned!)} planned).`, level: f.planned! - f.actual >= 20 ? "high" : "medium" });
   }
-  if (behindFloors.length > 3) watchOut.push({ text: `${plural(behindFloors.length - 3, "more floor")} behind plan.`, level: "medium" });
+  if (behindFloors.length > 2) watchOut.push({ text: `${plural(behindFloors.length - 2, "more floor")} behind plan.`, level: "medium" });
 
   const open = input.issues.filter((i) => isOpenIssueStatus(i.status));
   const urgent = groupIssues(open.filter((i) => i.priority === "critical" || i.priority === "high")).sort(
     (a, b) => (a.issue.priority === "critical" ? 0 : 1) - (b.issue.priority === "critical" ? 0 : 1) || a.issue.created_at.localeCompare(b.issue.created_at)
   );
-  for (const { issue, count } of urgent.slice(0, 4)) {
+  for (const { issue, count } of urgent.slice(0, 3)) {
     const age = daysBetween(issue.created_at, today);
     watchOut.push({
       text: `${issue.title}${count > 1 ? ` (×${count})` : ""}: ${issue.priority}, open ${age <= 0 ? "since today" : plural(age, "day")}.`,
       level: "high",
     });
   }
-  if (urgent.length > 4) watchOut.push({ text: `${plural(urgent.length - 4, "more urgent issue")} open.`, level: "high" });
+  if (urgent.length > 3) watchOut.push({ text: `${plural(urgent.length - 3, "more urgent issue")} open.`, level: "high" });
   const stale = groupIssues(open.filter((i) => i.priority !== "critical" && i.priority !== "high" && daysBetween(i.created_at, today) > 14));
   if (stale.length) watchOut.push({ text: `${plural(stale.length, "other issue")} open for more than 2 weeks.`, level: "medium" });
 

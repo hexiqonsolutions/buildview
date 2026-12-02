@@ -915,7 +915,8 @@ async function loadProjectProgressionBundle(
 
   return {
     projectId,
-    overallPercent: overall,
+    // v2: the same weighted % the checklist and overview show.
+    overallPercent: v2Data ? Math.round(completion.actual) : overall,
     floorCount: refreshed.combinedFloors.length,
     activatedFloorCount,
     completion,
