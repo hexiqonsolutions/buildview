@@ -6,6 +6,7 @@ import { canViewProject, getActiveActor } from "@/lib/auth/project-access";
 import { canEditProgression, canVerifyProgression, canViewProgression, isBuildViewStaffRole } from "@/lib/auth/roles";
 import { isConstructionProjectForProgression } from "@/lib/data/progression";
 import { loadV2ProjectData, v2CompletionFor } from "@/lib/data/progression-v2";
+import { groupPercent } from "@/lib/progression/v2-completion";
 import { loadZoneData, zoneFloorResults } from "@/lib/data/zone-progress";
 import { notifyProjectTeam } from "@/lib/notifications/team";
 import { logAuditEvent } from "@/lib/activity/audit";
@@ -84,6 +85,19 @@ export type ChecklistOverview = {
   split: { inside: number; outside: number; site: number };
   floors: { id: string; label: string; buildingName: string; percent: number }[];
   buildings: { id: string; name: string; percent: number }[];
+  /** Structure, Finishing, Outside and Site across the project, for the overview. */
+  stages: ChecklistStageSummary[];
+};
+
+export type ChecklistStageSummary = {
+  key: "structure" | "finishing" | "outside" | "site";
+  label: string;
+  percent: number;
+  done: number;
+  inProgress: number;
+  total: number;
+  /** How many floors / buildings have this list. */
+  places: number;
 };
 
 export type ChecklistView = {
@@ -164,6 +178,34 @@ export async function getChecklistOverview(projectId: string): Promise<Result<Ch
         split: r.split,
         floors: data.floors.map((f) => ({ id: f.id, label: `${f.buildingName} · ${f.name}`, buildingName: f.buildingName, percent: floorPct.get(f.id) ?? 0 })),
         buildings: data.buildings.map((b) => ({ id: b.id, name: b.name, percent: buildingPct.get(b.id) ?? 0 })),
+        stages: (() => {
+          const count = (lists: typeof data.checklists) => {
+            const steps = lists.flatMap((cl) => cl.phases.flatMap((ph) => ph.steps)).filter((st) => !st.na);
+            return {
+              done: steps.filter((st) => st.status === "completed").length,
+              inProgress: steps.filter((st) => st.status === "in_progress").length,
+              total: steps.length,
+            };
+          };
+          // A track's % across every floor (floors without it count as 0%).
+          const byFloors = (track: string) => {
+            const lists = data.checklists.filter((cl) => cl.track === track);
+            const values = data.floors.map((f) => groupPercent(lists.filter((cl) => cl.floorId === f.id), null, data.verifiedOnly) ?? 0);
+            return {
+              percent: values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0,
+              places: new Set(lists.map((cl) => cl.floorId)).size,
+              ...count(lists),
+            };
+          };
+          const outsideLists = data.checklists.filter((cl) => cl.scope === "building");
+          const siteLists = data.checklists.filter((cl) => cl.scope === "site");
+          return [
+            { key: "structure" as const, label: "Structure", ...byFloors("pre_slab") },
+            { key: "finishing" as const, label: "Finishing", ...byFloors("post_slab") },
+            { key: "outside" as const, label: "Outside", percent: r.parts.outside.actual, places: new Set(outsideLists.map((cl) => cl.buildingId)).size, ...count(outsideLists) },
+            { key: "site" as const, label: "Site works", percent: r.parts.site.actual, places: siteLists.length ? 1 : 0, ...count(siteLists) },
+          ];
+        })(),
       },
     };
   } catch (err) {

@@ -37,6 +37,7 @@ import { PROGRESSION_TRACKS, type ProgressionTrack } from "@/lib/progression/cat
 import { CONSTRUCTION_METHOD_LABELS, trackLabel, trackLabelFor } from "@/lib/progression/methods";
 import { ConstructionMethodControl } from "@/components/projects/progression/construction-method-dialog";
 import { SimpleChecklist } from "@/components/projects/progression/simple-checklist";
+import { V2ProgressOverview } from "@/components/projects/progression/v2-overview";
 import { MoveToV2Banner } from "@/components/projects/progression/move-to-v2-banner";
 import type {
   FloorProgressionSummary,
@@ -1583,6 +1584,9 @@ export function ProgressionPanel({
   }
 
   if (summaryOnly) {
+    if (data.progressionVersion === 2) {
+      return <V2ProgressOverview projectId={data.projectId} onOpen={openFullTab} />;
+    }
     const activatedFloors = data.combinedFloors.filter((f) => f.activated);
     // Counts cover every floor, matching the completion formula (unstarted = 0%).
     const projectCompleted = data.combinedFloors.reduce((s, f) => s + f.completedCount, 0);
