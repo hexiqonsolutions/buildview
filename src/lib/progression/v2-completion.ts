@@ -20,7 +20,13 @@ export type V2StepRecord = {
   na: boolean;
 };
 
-export type V2Phase = { number: number; weight: number; steps: V2StepRecord[] };
+export type V2Phase = {
+  number: number;
+  weight: number;
+  steps: V2StepRecord[];
+  /** % from elsewhere (the façade grid) that replaces the steps' %. */
+  override?: number | null;
+};
 
 export type V2Checklist = {
   scope: "floor" | "building" | "site";
@@ -46,6 +52,10 @@ function weightedParts(lists: V2Checklist[], date: string | null, verifiedOnly: 
   const parts: { percent: number; weight: number }[] = [];
   for (const cl of lists) {
     for (const phase of cl.phases) {
+      if (phase.override != null && phase.weight > 0) {
+        parts.push({ percent: phase.override, weight: phase.weight });
+        continue;
+      }
       const applicable = phase.steps.filter((s) => !s.na);
       if (applicable.length === 0 || phase.weight <= 0) continue;
       const done = applicable.filter((s) => stepDone(s, date, verifiedOnly)).length;

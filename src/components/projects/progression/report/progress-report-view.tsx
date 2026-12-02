@@ -6,6 +6,7 @@ import {
 } from "@/lib/progression/completion";
 import { HEAT_LEGEND, heatFill, polygonCentroid } from "@/lib/progression/heat";
 import { formatDate } from "@/lib/utils";
+import { groupValue, sharedStages, tradeColumns } from "@/lib/progression/trade-groups";
 import { CONSTRUCTION_METHOD_LABELS } from "@/lib/progression/methods";
 
 /**
@@ -192,19 +193,26 @@ export function ProgressReportView({ report }: { report: ProgressReport }) {
       {zones && zonedFloors.length > 0 ? (
         <Section title="Trade summary · zoned floors" id="r-trades">
           <ul className="report-two grid gap-x-8 gap-y-2.5 sm:grid-cols-2">
-            {zones.activities.map((a) => {
-              const v = zones.projectTrades[a.key];
+            {tradeColumns(zones.activities).map((col) => {
+              const v = col.kind === "trade" ? zones.projectTrades[col.key] : groupValue(col.members, (k) => zones.projectTrades[k]);
               return (
-                <li key={a.key} className="report-row">
+                <li key={col.key} className="report-row">
                   <div className="flex justify-between text-[12px]">
                     <span>
-                      {a.name} <span className="text-slate-400">· weight {Math.round(a.weight)}%</span>
+                      {col.name} <span className="text-slate-400">· weight {Math.round(col.weight * 10) / 10}%</span>
                     </span>
                     <span className="font-semibold tabular-nums">{v == null ? "N/A" : formatPercent(v)}</span>
                   </div>
                   <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200">
                     <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, v ?? 0))}%`, background: ACTUAL }} />
                   </div>
+                  {col.kind === "group" ? (
+                    <p className="mt-1 text-[11px] text-slate-600">
+                      {col.members
+                        .map((m) => `${m.name} ${zones.projectTrades[m.key] == null ? "N/A" : formatPercent(zones.projectTrades[m.key])}`)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                 </li>
               );
             })}
@@ -364,10 +372,17 @@ export function ProgressReportView({ report }: { report: ProgressReport }) {
                 Trades and weights{zones.templateSource === "project" ? " (project template)" : ""}
               </p>
               <ul>
-                {zones.activities.map((a) => (
-                  <li key={a.key} className="flex justify-between border-b border-slate-100 py-0.5">
-                    <span>{a.name}</span>
-                    <span className="tabular-nums">{Math.round(a.weight * 10) / 10}%</span>
+                {tradeColumns(zones.activities).map((col) => (
+                  <li key={col.key} className="border-b border-slate-100 py-0.5">
+                    <span className="flex justify-between">
+                      <span>{col.name}</span>
+                      <span className="tabular-nums">{Math.round(col.weight * 10) / 10}%</span>
+                    </span>
+                    {col.kind === "group" ? (
+                      <span className="block text-[11px] text-slate-500">
+                        {col.members.map((m) => `${m.name} ${Math.round(m.weight * 10) / 10}%`).join(" · ")}
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -375,13 +390,24 @@ export function ProgressReportView({ report }: { report: ProgressReport }) {
             <div>
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Stages and credit</p>
               <ul>
-                {zones.stages.map((st) => (
+                {sharedStages(zones.stages).map((st) => (
                   <li key={st.key} className="flex justify-between border-b border-slate-100 py-0.5">
                     <span>{st.name}</span>
                     <span className="tabular-nums">{Math.round(st.credit)}%</span>
                   </li>
                 ))}
               </ul>
+              {zones.activities
+                .filter((a) => zones.stages.some((st) => st.activityKey === a.key))
+                .map((a) => (
+                  <p key={a.key} className="mt-1 text-[11px] text-slate-600">
+                    {a.name}:{" "}
+                    {zones.stages
+                      .filter((st) => st.activityKey === a.key)
+                      .map((st) => `${st.name} ${Math.round(st.credit)}%`)
+                      .join(", ")}
+                  </p>
+                ))}
               {zones.naRules.length > 0 ? (
                 <p className="mt-2 text-slate-600">
                   N/A by default:{" "}
@@ -445,9 +471,9 @@ function ZoneMatrix({ floor, zones }: { floor: Zones["floors"][number]; zones: Z
       <thead>
         <tr className="border-b border-slate-300 text-left text-[10px] uppercase tracking-wide text-slate-500">
           <th scope="col" className="py-1 pr-2 font-semibold">Zone</th>
-          {zones.activities.map((a) => (
-            <th key={a.key} scope="col" className="py-1 pr-2 font-semibold">
-              {a.name}
+          {tradeColumns(zones.activities).map((col) => (
+            <th key={col.key} scope="col" className="py-1 pr-2 font-semibold">
+              {col.name}
             </th>
           ))}
           <th scope="col" className="py-1 text-right font-semibold">Zone %</th>
@@ -463,7 +489,19 @@ function ZoneMatrix({ floor, zones }: { floor: Zones["floors"][number]; zones: Z
                 {z.area ? ` · ${Math.round(z.area)} sq ft` : ""}
               </span>
             </th>
-            {zones.activities.map((a) => {
+            {tradeColumns(zones.activities).map((col) => {
+              if (col.kind === "group") {
+                const value = groupValue(col.members, (k) => z.cells[k]?.percent);
+                const applicable = col.members.filter((m) => z.cells[m.key]?.percent != null);
+                const done = applicable.filter((m) => (z.cells[m.key]?.percent ?? 0) >= 100).length;
+                return (
+                  <td key={col.key} className="py-1 pr-2">
+                    {value == null ? <span className="text-slate-400">N/A</span> : formatPercent(value)}
+                    {applicable.length > 0 ? <span className="block text-[10px] text-slate-500">{done}/{applicable.length} services done</span> : null}
+                  </td>
+                );
+              }
+              const a = col.activity;
               const cell = z.cells[a.key];
               if (!cell || cell.percent == null) {
                 return (

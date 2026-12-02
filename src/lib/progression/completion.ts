@@ -46,6 +46,8 @@ export type StageDefinition = {
   name: string;
   /** Cumulative credit (0–100) earned when this stage is reached. */
   credit: number;
+  /** Set when the stage belongs to one trade (e.g. Electrical: Wiring pulled). */
+  activityKey?: string | null;
 };
 
 export type Observation = {

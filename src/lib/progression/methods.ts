@@ -312,17 +312,27 @@ export const CHECKLIST_TEMPLATES: readonly ChecklistTemplateDef[] = [
   { key: "post_slab_hybrid_v1", method: "hybrid", track: "post_slab", name: "Finishing (Hybrid)", ...hybridFinishing },
 ];
 
-/** Default trades (zones) per method; weights sum to 100. */
-export const DEFAULT_TRADES_BY_METHOD: Record<ConstructionMethod, { key: string; name: string; weight: number }[]> = {
+/** Default trades (zones) per method; weights sum to 100. MEP is split into services (migration 062); `group` folds them into one column. */
+export const DEFAULT_TRADES_BY_METHOD: Record<ConstructionMethod, { key: string; name: string; weight: number; group?: string }[]> = {
   conventional: [
     { key: "blockwork", name: "Blockwork", weight: 20 },
-    { key: "services", name: "Services (MEP)", weight: 15 },
-    { key: "plaster", name: "Plaster", weight: 20 },
+    { key: "electrical", name: "Electrical", weight: 5, group: "MEP" },
+    { key: "plumbing", name: "Plumbing", weight: 4, group: "MEP" },
+    { key: "drainage", name: "Drainage & sanitary", weight: 2, group: "MEP" },
+    { key: "hvac", name: "HVAC / AC", weight: 2, group: "MEP" },
+    { key: "low_voltage", name: "Low voltage", weight: 1, group: "MEP" },
+    { key: "fire_fighting", name: "Fire fighting", weight: 1, group: "MEP" },
+    { key: "plaster", name: "Internal plaster", weight: 20 },
     { key: "flooring", name: "Flooring", weight: 20 },
     { key: "paint", name: "Paint", weight: 25 },
   ],
   mivan: [
-    { key: "services", name: "Services (MEP)", weight: 20 },
+    { key: "electrical", name: "Electrical", weight: 6.67, group: "MEP" },
+    { key: "plumbing", name: "Plumbing", weight: 5.33, group: "MEP" },
+    { key: "drainage", name: "Drainage & sanitary", weight: 2.67, group: "MEP" },
+    { key: "hvac", name: "HVAC / AC", weight: 2.67, group: "MEP" },
+    { key: "low_voltage", name: "Low voltage", weight: 1.33, group: "MEP" },
+    { key: "fire_fighting", name: "Fire fighting", weight: 1.33, group: "MEP" },
     { key: "wall_finish", name: "Wall finish (skim / punning)", weight: 15 },
     { key: "doors_windows", name: "Doors & windows", weight: 15 },
     { key: "flooring", name: "Flooring", weight: 25 },
@@ -330,8 +340,13 @@ export const DEFAULT_TRADES_BY_METHOD: Record<ConstructionMethod, { key: string;
   ],
   hybrid: [
     { key: "blockwork", name: "Blockwork (internal)", weight: 10 },
-    { key: "services", name: "Services (MEP)", weight: 15 },
-    { key: "plaster", name: "Plaster (internal)", weight: 10 },
+    { key: "electrical", name: "Electrical", weight: 5, group: "MEP" },
+    { key: "plumbing", name: "Plumbing", weight: 4, group: "MEP" },
+    { key: "drainage", name: "Drainage & sanitary", weight: 2, group: "MEP" },
+    { key: "hvac", name: "HVAC / AC", weight: 2, group: "MEP" },
+    { key: "low_voltage", name: "Low voltage", weight: 1, group: "MEP" },
+    { key: "fire_fighting", name: "Fire fighting", weight: 1, group: "MEP" },
+    { key: "plaster", name: "Internal plaster", weight: 10 },
     { key: "wall_finish", name: "Wall finish (skim / punning)", weight: 10 },
     { key: "doors_windows", name: "Doors & windows", weight: 10 },
     { key: "flooring", name: "Flooring", weight: 20 },

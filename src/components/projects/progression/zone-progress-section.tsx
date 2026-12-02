@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { Check, Grid3x3, Loader2, Plus, Trash2, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Grid3x3, Loader2, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,6 +22,7 @@ import { formatPercent } from "@/lib/progression/completion";
 import { FloorPlanHeatmap } from "@/components/projects/progression/floor-plan-heatmap";
 import { TemplateToolbar } from "@/components/projects/progression/completion-template-editors";
 import type { ZoneCell } from "@/lib/progression/zone-completion";
+import { groupValue, sharedStages, stagesForActivity, tradeColumns } from "@/lib/progression/trade-groups";
 import { cn, formatDate } from "@/lib/utils";
 
 const NA_VALUE = "__na";
@@ -157,8 +158,9 @@ export function ZoneProgressSection({
       {zonedFloors.length > 0 ? (
         <p className="text-xs text-slate-500">
           Pick each trade&apos;s stage per zone:{" "}
-          {view.stages.map((st) => `${st.name} ${Math.round(st.credit)}%`).join(", ")}.
-          A zone&apos;s % adds up each stage × the trade&apos;s weight; the floor % weights zones by area.
+          {sharedStages(view.stages).map((st) => `${st.name} ${Math.round(st.credit)}%`).join(", ")}.
+          {view.stages.some((st) => st.activityKey) ? " MEP services have their own stages; tap MEP to open them." : ""}
+          {" "}A zone&apos;s % adds up each stage × the trade&apos;s weight; the floor % weights zones by area.
           {view.templateSource === "project" ? " This project uses its own trades and stages." : ""}
         </p>
       ) : null}
@@ -295,6 +297,15 @@ function FloorMatrix({
 }) {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [mode, setMode] = useState<"table" | "plan">(floor.planUrl ? "plan" : "table");
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const columns = tradeColumns(view.activities);
+  const toggleGroup = (name: string) =>
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
   const stageName = new Map(view.stages.map((s) => [s.key, s.name]));
   const totalWeight = view.activities.reduce((sum, a) => sum + a.weight, 0) || 1;
   const pending = floor.zones.flatMap((zone) =>
@@ -360,17 +371,55 @@ function FloorMatrix({
           <thead>
             <tr className="bg-slate-50 text-left text-xs font-semibold text-slate-500 dark:bg-slate-950">
               <th scope="col" className="sticky left-0 z-10 bg-slate-50 px-3 py-2 dark:bg-slate-950">Zone</th>
-              {view.activities.map((a) => (
-                <th key={a.key} scope="col" className="px-2 py-2">
-                  {a.name}
-                  <span
-                    className="block text-[11px] font-normal text-slate-400"
-                    title="How much this trade counts toward a zone's %"
-                  >
-                    weight {Math.round((a.weight / totalWeight) * 100)}%
-                  </span>
-                </th>
-              ))}
+              {columns.flatMap((col) =>
+                col.kind === "trade" ? (
+                  [
+                    <th key={col.key} scope="col" className="px-2 py-2">
+                      {col.name}
+                      <span className="block text-[11px] font-normal text-slate-400" title="How much this trade counts toward a zone's %">
+                        weight {Math.round((col.weight / totalWeight) * 100)}%
+                      </span>
+                    </th>,
+                  ]
+                ) : !openGroups.has(col.name) ? (
+                  [
+                    <th key={col.key} scope="col" className="px-2 py-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(col.name)}
+                        aria-expanded={false}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-md text-left font-semibold text-slate-700 hover:text-slate-900 dark:text-slate-200"
+                      >
+                        {col.name}
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                      <span className="block text-[11px] font-normal text-slate-400">
+                        weight {Math.round((col.weight / totalWeight) * 100)}% · {col.members.length} services
+                      </span>
+                    </th>,
+                  ]
+                ) : (
+                  col.members.map((a, i) => (
+                    <th key={a.key} scope="col" className={cn("px-2 py-2", "bg-sky-50/60 dark:bg-sky-950/30")}>
+                      {i === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(col.name)}
+                          aria-expanded
+                          className="mb-0.5 inline-flex min-h-6 items-center gap-0.5 text-[11px] font-semibold uppercase tracking-wide text-sky-800 hover:underline dark:text-sky-300"
+                        >
+                          <ChevronLeft className="h-3 w-3" aria-hidden />
+                          {col.name}
+                        </button>
+                      ) : (
+                        <span className="mb-0.5 block text-[11px] font-semibold uppercase tracking-wide text-sky-800/70 dark:text-sky-300/70">{col.name}</span>
+                      )}
+                      <span className="block">{a.name}</span>
+                      <span className="block text-[11px] font-normal text-slate-400">weight {Math.round((a.weight / totalWeight) * 1000) / 10}%</span>
+                    </th>
+                  ))
+                )
+              )}
               <th scope="col" className="px-3 py-2 text-right">Zone %</th>
             </tr>
           </thead>
@@ -399,24 +448,52 @@ function FloorMatrix({
                     {zone.area ? ` · ${new Intl.NumberFormat("en-IN").format(zone.area)} sq ft` : ""}
                   </p>
                 </th>
-                {view.activities.map((activity) => (
-                  <td key={activity.key} className="px-1.5 py-1.5">
-                    <StageCell
-                      cell={zone.cells[activity.key]}
-                      stages={view.stages}
-                      stageName={stageName}
-                      canRecord={view.canRecord}
-                      canManage={view.canManage}
-                      busy={busyKey === `${zone.id}:${activity.key}`}
-                      label={`${activity.name} in ${zone.name}`}
-                      onChange={(value) => {
-                        if (value === NA_VALUE) onNa(zone.id, activity.key, true);
-                        else if (value === APPLICABLE_VALUE) onNa(zone.id, activity.key, false);
-                        else onStage(zone.id, activity.key, value);
-                      }}
-                    />
-                  </td>
-                ))}
+                {columns.flatMap((col) => {
+                  const stageCell = (activity: { key: string; name: string }, grouped: boolean) => (
+                    <td key={activity.key} className={cn("px-1.5 py-1.5", grouped && "bg-sky-50/40 dark:bg-sky-950/20")}>
+                      <StageCell
+                        cell={zone.cells[activity.key]}
+                        stages={stagesForActivity(view.stages, activity.key)}
+                        stageName={stageName}
+                        canRecord={view.canRecord}
+                        canManage={view.canManage}
+                        busy={busyKey === `${zone.id}:${activity.key}`}
+                        label={`${activity.name} in ${zone.name}`}
+                        onChange={(value) => {
+                          if (value === NA_VALUE) onNa(zone.id, activity.key, true);
+                          else if (value === APPLICABLE_VALUE) onNa(zone.id, activity.key, false);
+                          else onStage(zone.id, activity.key, value);
+                        }}
+                      />
+                    </td>
+                  );
+                  if (col.kind === "trade") return [stageCell(col.activity, false)];
+                  if (openGroups.has(col.name)) return col.members.map((m) => stageCell(m, true));
+                  const value = groupValue(col.members, (k) => zone.cells[k]?.percent);
+                  const done = col.members.filter((m) => (zone.cells[m.key]?.percent ?? 0) >= 100).length;
+                  const applicable = col.members.filter((m) => zone.cells[m.key]?.percent != null).length;
+                  const waiting = col.members.some((m) => zone.cells[m.key]?.latestStatus === "pending");
+                  return [
+                    <td key={col.key} className="px-1.5 py-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(col.name)}
+                        title={`${col.name} in ${zone.name}: tap to see each service`}
+                        aria-label={`${col.name} in ${zone.name}: ${value == null ? "N/A" : formatPercent(value)}. Show services`}
+                        className={cn(
+                          "flex h-9 w-full min-w-[108px] items-center justify-between gap-1 rounded-md px-2 text-xs font-medium",
+                          creditTone(value),
+                          waiting && "ring-1 ring-amber-400"
+                        )}
+                      >
+                        <span className="tabular-nums">{value == null ? "N/A" : formatPercent(value)}</span>
+                        <span className="text-[11px] font-normal opacity-80">
+                          {applicable > 0 ? `${done}/${applicable} done` : ""}
+                        </span>
+                      </button>
+                    </td>,
+                  ];
+                })}
                 <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
                   {formatPercent(zone.percent)}
                 </td>
@@ -426,11 +503,16 @@ function FloorMatrix({
               <th scope="row" className="sticky left-0 z-10 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-600 dark:bg-slate-950 dark:text-slate-300">
                 Trade %
               </th>
-              {view.activities.map((a) => (
-                <td key={a.key} className="px-2 py-2 text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-300">
-                  {floor.trades[a.key] == null ? "N/A" : formatPercent(floor.trades[a.key])}
-                </td>
-              ))}
+              {columns.flatMap((col) => {
+                const cell = (key: string, value: number | null | undefined) => (
+                  <td key={key} className="px-2 py-2 text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                    {value == null ? "N/A" : formatPercent(value)}
+                  </td>
+                );
+                if (col.kind === "trade") return [cell(col.key, floor.trades[col.key])];
+                if (openGroups.has(col.name)) return col.members.map((m) => cell(m.key, floor.trades[m.key]));
+                return [cell(col.key, groupValue(col.members, (k) => floor.trades[k]))];
+              })}
               <td className="px-3 py-2 text-right text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
                 {formatPercent(floor.percent)}
               </td>
@@ -592,10 +674,15 @@ function EmptyZones({ view }: { view: Ready }) {
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Trades and their weight</p>
           <ul className="mt-2 space-y-1 text-sm text-slate-700 dark:text-slate-300">
-            {view.activities.map((a) => (
-              <li key={a.key} className="flex justify-between gap-3">
-                <span>{a.name}</span>
-                <span className="tabular-nums text-slate-500">{Math.round((a.weight / totalWeight) * 100)}%</span>
+            {tradeColumns(view.activities).map((col) => (
+              <li key={col.key} className="flex justify-between gap-3">
+                <span>
+                  {col.name}
+                  {col.kind === "group" ? (
+                    <span className="block text-xs text-slate-500">{col.members.map((m) => m.name).join(", ")}</span>
+                  ) : null}
+                </span>
+                <span className="tabular-nums text-slate-500">{Math.round((col.weight / totalWeight) * 100)}%</span>
               </li>
             ))}
           </ul>
@@ -603,7 +690,7 @@ function EmptyZones({ view }: { view: Ready }) {
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Stages and credit</p>
           <ul className="mt-2 space-y-1 text-sm text-slate-700 dark:text-slate-300">
-            {view.stages.map((st) => (
+            {sharedStages(view.stages).map((st) => (
               <li key={st.key} className="flex justify-between gap-3">
                 <span>{st.name}</span>
                 <span className="tabular-nums text-slate-500">{Math.round(st.credit)}%</span>
@@ -618,26 +705,56 @@ function EmptyZones({ view }: { view: Ready }) {
 
 /** Building-wide trade %: every zone, weighted like the floors. One hue (magnitude). */
 function TradeSummary({ view }: { view: Ready }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const bar = (key: string, name: string, value: number | null | undefined, sub = false) => (
+    <li key={key} className={cn("space-y-1", sub && "pl-3")}>
+      <div className="flex justify-between gap-2 text-sm">
+        <span className={cn(sub ? "text-slate-600 dark:text-slate-400" : "text-slate-700 dark:text-slate-300")}>{name}</span>
+        <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{value == null ? "N/A" : formatPercent(value)}</span>
+      </div>
+      <div className={cn("overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800", sub ? "h-1.5" : "h-2")}>
+        <div
+          className="h-full rounded-full bg-[#4d7c0f] dark:bg-[#6b9a1a]"
+          style={{ width: `${Math.max(0, Math.min(100, value ?? 0))}%` }}
+        />
+      </div>
+    </li>
+  );
   return (
     <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Trade summary · whole project</p>
       <ul className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-        {view.activities.map((a) => {
-          const value = view.projectTrades[a.key];
+        {tradeColumns(view.activities).map((col) => {
+          if (col.kind === "trade") return bar(col.key, col.name, view.projectTrades[col.key]);
+          const isOpen = open.has(col.name);
+          const value = groupValue(col.members, (k) => view.projectTrades[k]);
           return (
-            <li key={a.key} className="space-y-1">
-              <div className="flex justify-between gap-2 text-sm">
-                <span className="text-slate-700 dark:text-slate-300">{a.name}</span>
-                <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
-                  {value == null ? "N/A" : formatPercent(value)}
+            <li key={col.key} className="space-y-1">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() =>
+                  setOpen((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(col.name)) next.delete(col.name);
+                    else next.add(col.name);
+                    return next;
+                  })
+                }
+                className="flex w-full justify-between gap-2 text-left text-sm"
+              >
+                <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
+                  {col.name}
+                  <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isOpen && "rotate-90")} aria-hidden />
                 </span>
-              </div>
+                <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{value == null ? "N/A" : formatPercent(value)}</span>
+              </button>
               <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-[#4d7c0f] dark:bg-[#6b9a1a]"
-                  style={{ width: `${Math.max(0, Math.min(100, value ?? 0))}%` }}
-                />
+                <div className="h-full rounded-full bg-[#4d7c0f] dark:bg-[#6b9a1a]" style={{ width: `${Math.max(0, Math.min(100, value ?? 0))}%` }} />
               </div>
+              {isOpen ? (
+                <ul className="space-y-1.5 pt-1">{col.members.map((m) => bar(m.key, m.name, view.projectTrades[m.key], true))}</ul>
+              ) : null}
             </li>
           );
         })}

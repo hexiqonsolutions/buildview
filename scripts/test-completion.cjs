@@ -557,3 +557,56 @@ test("v2 %: phases weighted, N/A ignored, split across Inside / Outside / Site",
   close(early.actual, 0, "as of Oct");
   assert.deepEqual(v2.normaliseSplit({ inside: "60", outside: 30 }), { inside: 60, outside: 30, site: 10 });
 });
+
+// ------------------------------------------------ MEP groups and façade (062)
+const tg = jiti(path.join(root, "src/lib/progression/trade-groups.ts"));
+const fc = jiti(path.join(root, "src/lib/progression/facade.ts"));
+
+test("trade groups: MEP folds into one column; group % skips N/A", () => {
+  const acts = [
+    { key: "blockwork", name: "Blockwork", weight: 20 },
+    { key: "electrical", name: "Electrical", weight: 5, group: "MEP" },
+    { key: "plumbing", name: "Plumbing", weight: 4, group: "MEP" },
+    { key: "fire_fighting", name: "Fire fighting", weight: 1, group: "MEP" },
+    { key: "plaster", name: "Internal plaster", weight: 20 },
+  ];
+  const cols = tg.tradeColumns(acts);
+  assert.deepEqual(cols.map((c) => c.name), ["Blockwork", "MEP", "Internal plaster"]);
+  close(cols[1].weight, 10, "group weight");
+  const values = { electrical: 100, plumbing: 50, fire_fighting: null };
+  close(tg.groupValue(cols[1].members, (k) => values[k]), (5 * 100 + 4 * 50) / 9, "MEP %");
+  assert.equal(tg.groupValue(cols[1].members, () => null), null);
+});
+
+test("per-trade stages: shared first stage + own stages", () => {
+  const stages = [
+    { key: "not_started", name: "Not started", credit: 0 },
+    { key: "done", name: "Done", credit: 100 },
+    { key: "el_wiring", name: "Wiring", credit: 70, activityKey: "electrical" },
+    { key: "el_conduits", name: "Conduits", credit: 35, activityKey: "electrical" },
+  ];
+  assert.deepEqual(tg.stagesForActivity(stages, "electrical").map((s) => s.key), ["not_started", "el_conduits", "el_wiring"]);
+  assert.deepEqual(tg.stagesForActivity(stages, "paint").map((s) => s.key), ["not_started", "done"]);
+});
+
+test("façade %: average of applicable panels; null until something is marked", () => {
+  assert.equal(fc.facadePercent([], ["F1", "F2"]), null);
+  const cells = [
+    { floorId: "F2", elevation: "north", stage: "cured" },
+    { floorId: "F2", elevation: "east", stage: "final_coat" },
+    { floorId: "F2", elevation: "south", stage: "na" },
+    { floorId: "F1", elevation: "north", stage: "base_coat" },
+  ];
+  // 7 applicable panels: 100 + 80 + 40 = 220.
+  close(fc.facadePercent(cells, ["F1", "F2"]), 220 / 7, "façade");
+});
+
+test("v2: a phase override (façade grid) replaces the steps' %", () => {
+  const b = { scope: "building", floorId: null, buildingId: "B", track: "external", plannedStart: null, plannedEnd: null,
+    phases: [
+      { number: 1, weight: 50, steps: [{ status: "completed", doneDate: "2026-11-01", verified: false, na: false }] },
+      { number: 2, weight: 50, steps: [{ status: "pending", doneDate: null, verified: false, na: false }], override: 60 },
+    ] };
+  const r = v2.v2ProjectCompletion({ checklists: [b], floorIds: [], buildingIds: ["B"], split: { inside: 70, outside: 20, site: 10 }, date: "2026-12-02" });
+  close(r.parts.outside.actual, 80, "outside = (100 + 60) / 2");
+});

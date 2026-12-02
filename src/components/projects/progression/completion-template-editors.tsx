@@ -68,16 +68,19 @@ export function TemplateEditorDialog({
   const [scope, setScope] = useState<"project" | "default">("project");
   const [trades, setTrades] = useState<TradeRow[]>([]);
   const [stages, setStages] = useState<StageRow[]>([]);
+  /** Trade key → column group (e.g. MEP), kept through edits. */
+  const groupByKey = useRef(new Map<string, string | null>());
   const [na, setNa] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   function load(from: {
-    activities: { key: string; name: string; weight: number }[];
+    activities: { key: string; name: string; weight: number; group?: string | null }[];
     stages: { key: string; name: string; credit: number }[];
     naRules: { zoneType: string; activityKey: string }[];
   }) {
+    groupByKey.current = new Map(from.activities.map((a) => [a.key, a.group ?? null]));
     const total = from.activities.reduce((s, a) => s + a.weight, 0) || 1;
     // Show weights as % of 100 even if stored weights don't sum to 100.
     setTrades(
@@ -103,7 +106,7 @@ export function TemplateEditorDialog({
     if (!open) return;
     setError(null);
     if (scope === "project") {
-      load({ activities: view.activities, stages: view.stages, naRules: view.naRules });
+      load({ activities: view.activities, stages: view.stages.filter((s) => !s.activityKey), naRules: view.naRules });
       return;
     }
     let cancelled = false;
@@ -157,7 +160,12 @@ export function TemplateEditorDialog({
       const result = await saveCompletionTemplate({
         projectId: scope === "project" ? view.projectId : null,
         method: scope === "default" ? view.constructionMethod : undefined,
-        activities: trades.map((t) => ({ key: t.key, name: t.name.trim(), weight: toNumber(t.weight) })),
+        activities: trades.map((t) => ({
+          key: t.key,
+          name: t.name.trim(),
+          weight: toNumber(t.weight),
+          group: t.key ? (groupByKey.current.get(t.key) ?? null) : null,
+        })),
         stages: stages.map((s) => ({ key: s.key, name: s.name.trim(), credit: toNumber(s.credit) })),
         naRules,
       });

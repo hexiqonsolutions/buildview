@@ -34,8 +34,8 @@ export type ProjectZoneData = {
   method: string;
 };
 
-type ActivityRow = { project_id: string | null; key: string; name: string; weight: number; sort_order: number };
-type StageRow = { project_id: string | null; key: string; name: string; credit: number; sort_order: number };
+type ActivityRow = { project_id: string | null; key: string; name: string; weight: number; sort_order: number; group_name?: string | null };
+type StageRow = { project_id: string | null; key: string; name: string; credit: number; sort_order: number; activity_key?: string | null };
 
 /** Project override if it has any rows, else BuildView defaults. */
 function pickRows<T extends { project_id: string | null; sort_order: number; method?: string | null }>(
@@ -53,6 +53,27 @@ function pickRows<T extends { project_id: string | null; sort_order: number; met
   return (forMethod.length > 0 ? forMethod : defaults.filter((r) => (r.method ?? "conventional") === "conventional")).sort(
     (a, b) => a.sort_order - b.sort_order
   );
+}
+
+/**
+ * Shared stages (project override, else defaults) plus each trade's own
+ * stages (project's if it has any for that trade, else defaults; migration 062).
+ */
+function stagesFor(rows: StageRow[], projectId: string, activityKeys: string[]): StageDefinition[] {
+  const shared = pickRows(rows.filter((s) => !s.activity_key), projectId);
+  const own: StageRow[] = [];
+  for (const key of activityKeys) {
+    const forKey = rows.filter((s) => s.activity_key === key);
+    const project = forKey.filter((s) => s.project_id === projectId);
+    own.push(...(project.length > 0 ? project : forKey.filter((s) => s.project_id === null)).sort((a, b) => a.sort_order - b.sort_order));
+  }
+  const toDef = (s: StageRow): StageDefinition => ({
+    key: s.key,
+    name: s.name,
+    credit: Number(s.credit),
+    activityKey: s.activity_key ?? null,
+  });
+  return [...shared.map(toDef), ...own.map(toDef)];
 }
 
 /** Stored outline → [[x, y], …] in 0–1, or null when missing / malformed. */
@@ -172,16 +193,15 @@ export async function loadZoneData(projectIds: string[]): Promise<Map<string, Pr
           start: p.planned_start,
           end: p.planned_end,
         })),
-      activities: pickRows(activityRows, projectId, methodByProject.get(projectId)).map((a) => ({
-        key: a.key,
-        name: a.name,
-        weight: Number(a.weight),
-      })),
-      stages: pickRows(stageRows, projectId).map((s) => ({
-        key: s.key,
-        name: s.name,
-        credit: Number(s.credit),
-      })),
+      ...(() => {
+        const activities = pickRows(activityRows, projectId, methodByProject.get(projectId)).map((a) => ({
+          key: a.key,
+          name: a.name,
+          weight: Number(a.weight),
+          group: a.group_name ?? null,
+        }));
+        return { activities, stages: stagesFor(stageRows, projectId, activities.map((a) => a.key)) };
+      })(),
       basis: basisByProject.get(projectId) ?? "area",
       zones: zones
         .filter((z) => z.project_id === projectId)

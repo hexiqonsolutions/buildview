@@ -14,6 +14,7 @@ import { logServerError } from "@/lib/errors/server";
 import { validate } from "@/lib/validations/parse";
 import { todayInIndia } from "@/lib/progression/checklist-completion";
 import { plannedPercent } from "@/lib/progression/completion";
+import { FACADE_ELEVATIONS, FACADE_PHASE_STAGES, facadePercent } from "@/lib/progression/facade";
 import { STORAGE_BUCKETS, type UserRole } from "@/lib/types";
 
 /**
@@ -94,6 +95,20 @@ export type ChecklistView = {
   scans: ChecklistScan[];
   phases: ChecklistPhase[];
   nextStepId: string | null;
+  /** Outside only: external plaster by elevation × floor (migration 062). */
+  facade: ChecklistFacade | null;
+};
+
+export type ChecklistFacade = {
+  buildingId: string;
+  /** The phase the grid stands in for (its % comes from the grid once used). */
+  phaseKey: string | null;
+  phaseName: string;
+  /** Top floor first, as the scaffold comes down. */
+  floors: { id: string; name: string }[];
+  /** `${floorId}:${elevation}` → stage key. */
+  cells: Record<string, string>;
+  percent: number | null;
 };
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -176,9 +191,9 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
     const progRows = ((progs ?? []) as Array<{ id: string; track: string; template_id: string; planned_start_date: string | null; planned_end_date: string | null }>).sort(
       (a, b) => (a.track === "pre_slab" ? 0 : 1) - (b.track === "pre_slab" ? 0 : 1)
     );
-    if (progRows.length === 0) return { ok: true, data: { title: "", percent: 0, lists: [], scans: [], phases: [], nextStepId: null } };
+    if (progRows.length === 0) return { ok: true, data: { title: "", percent: 0, lists: [], scans: [], phases: [], nextStepId: null, facade: null } };
     const templateIds = [...new Set(progRows.map((p) => p.template_id))];
-    const [{ data: steps }, { data: tpl }, { data: tplRows }, phasePlanRes] = await Promise.all([
+    const [{ data: steps }, { data: tpl }, { data: tplRows }, phasePlanRes, facadeFloorsRes, facadeCellsRes] = await Promise.all([
       admin.from("project_progression_steps").select("*").in("progression_id", progRows.map((p) => p.id)),
       admin.from("progression_template_steps").select("*").in("template_id", templateIds),
       admin.from("progression_templates").select("id, name").in("id", templateIds),
@@ -187,7 +202,21 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
         .from("progression_phase_schedules" as never)
         .select("progression_id, phase_number, planned_start, planned_end")
         .in("progression_id", progRows.map((p) => p.id)),
+      sc.kind === "building"
+        ? admin.from("floors").select("id, name, sort_order").eq("building_id", sc.buildingId).is("deleted_at", null).order("sort_order")
+        : Promise.resolve({ data: [] as { id: string; name: string; sort_order: number }[] }),
+      sc.kind === "building"
+        ? admin.from("facade_cells" as never).select("floor_id, elevation, stage").eq("building_id", sc.buildingId)
+        : Promise.resolve({ data: [] as unknown[], error: null }),
     ]);
+    const facadeFloors = ((facadeFloorsRes.data ?? []) as { id: string; name: string; sort_order: number }[]).slice().reverse();
+    const facadeCells = (((facadeCellsRes as { data: unknown }).data ?? []) as Array<{ floor_id: string; elevation: string; stage: string }>).map((c) => ({
+      floorId: c.floor_id,
+      elevation: c.elevation,
+      stage: c.stage,
+    }));
+    const facadeValue = sc.kind === "building" ? facadePercent(facadeCells, facadeFloors.map((f) => f.id)) : null;
+    let facadePhase: { key: string; name: string } | null = null;
     const phasePlans = new Map(
       (((phasePlanRes as { data: unknown }).data ?? []) as Array<{ progression_id: string; phase_number: number; planned_start: string | null; planned_end: string | null }>).map(
         (x) => [`${x.progression_id}:${x.phase_number}`, x]
@@ -196,7 +225,7 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
     const today = todayInIndia();
     const tplName = new Map(((tplRows ?? []) as { id: string; name: string }[]).map((t) => [t.id, t.name]));
     const tplById = new Map(
-      ((tpl ?? []) as Array<{ id: string; title: string; phase_number: number; phase_name: string; phase_weight?: number | null; photo_expected?: boolean; hidden_at?: string | null; step_number: number }>).map((t) => [t.id, t])
+      ((tpl ?? []) as Array<{ id: string; title: string; phase_number: number; phase_name: string; phase_stage?: string | null; phase_weight?: number | null; photo_expected?: boolean; hidden_at?: string | null; step_number: number }>).map((t) => [t.id, t])
     );
     const stepRows = (steps ?? []) as Array<{
       id: string;
@@ -255,6 +284,7 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
         .sort((a, b) => a.t.step_number - b.t.step_number);
       for (const { s, t } of own) {
         const key = `${prog.track}:${t.phase_number}`;
+        if (prog.track === "external" && !facadePhase && FACADE_PHASE_STAGES.includes(t.phase_stage ?? "")) facadePhase = { key, name: t.phase_name };
         const plan = phasePlans.get(`${prog.id}:${t.phase_number}`);
         const phase = phases.get(key) ?? {
           key,
@@ -293,8 +323,17 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
     const ordered = [...phases.values()].sort((a, b) => a.order - b.order);
     let wSum = 0;
     let vSum = 0;
+    const gridPhaseKey = (facadePhase as { key: string } | null)?.key ?? null;
     for (const ph of ordered) {
       const applicable = ph.steps.filter((s) => !s.na);
+      if (ph.key === gridPhaseKey && facadeValue != null) {
+        ph.percent = facadeValue;
+        if (ph.weight > 0) {
+          wSum += ph.weight;
+          vSum += ph.weight * ph.percent;
+        }
+        continue;
+      }
       if (applicable.length === 0) continue;
       ph.percent = (applicable.filter((s) => s.status === "completed").length / applicable.length) * 100;
       if (ph.weight > 0) {
@@ -332,6 +371,17 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
         scans,
         phases: ordered.map(({ order: _o, ...p }) => p),
         nextStepId: next?.id ?? null,
+        facade:
+          sc.kind === "building"
+            ? {
+                buildingId: sc.buildingId,
+                phaseKey: gridPhaseKey,
+                phaseName: (facadePhase as { name: string } | null)?.name ?? "External plaster",
+                floors: facadeFloors.map((f) => ({ id: f.id, name: f.name })),
+                cells: Object.fromEntries(facadeCells.map((c) => [`${c.floorId}:${c.elevation}`, c.stage])),
+                percent: facadeValue,
+              }
+            : null,
       },
     };
   } catch (err) {
@@ -732,5 +782,55 @@ export async function setPhaseSchedule(input: unknown): Promise<Result<{ ok: tru
     return { ok: true, data: { ok: true } };
   } catch (err) {
     return fail("phaseSchedule", err, "Could not save the dates.");
+  }
+}
+
+const facadeCellSchema = z
+  .object({
+    projectId: uuid,
+    buildingId: uuid,
+    floorId: uuid,
+    elevation: z.enum(FACADE_ELEVATIONS),
+    stage: z.enum(["not_started", "base_coat", "final_coat", "cured", "na"]),
+  })
+  .strict();
+
+/** Set one façade cell (elevation × floor). Not started clears it. */
+export async function setFacadeCell(input: unknown): Promise<Result<{ ok: true }>> {
+  const parsed = validate(facadeCellSchema, input);
+  if (!parsed.success) return { ok: false, error: parsed.error };
+  const d = parsed.data;
+  try {
+    const { actor, role } = await access(d.projectId);
+    if (!canEditProgression(role)) throw new PublicError("You can view progress but not update it.");
+    const admin = createServiceRoleClient();
+    const [{ data: building }, { data: floor }] = await Promise.all([
+      admin.from("buildings").select("id").eq("id", d.buildingId).eq("project_id", d.projectId).maybeSingle(),
+      admin.from("floors").select("id").eq("id", d.floorId).eq("building_id", d.buildingId).maybeSingle(),
+    ]);
+    if (!building || !floor) throw new PublicError("Floor not found in this building.");
+    const table = admin.from("facade_cells" as never);
+    const { error } =
+      d.stage === "not_started"
+        ? await table.delete().eq("floor_id", d.floorId).eq("elevation", d.elevation)
+        : await table.upsert(
+            {
+              project_id: d.projectId,
+              building_id: d.buildingId,
+              floor_id: d.floorId,
+              elevation: d.elevation,
+              stage: d.stage,
+              updated_by: actor.userId,
+              updated_at: new Date().toISOString(),
+            } as never,
+            { onConflict: "floor_id,elevation" }
+          );
+    if (error) {
+      if (/facade_cells/.test(error.message ?? "")) throw new PublicError("The façade grid needs database migration 062. Run it in Supabase first.");
+      throw error;
+    }
+    return { ok: true, data: { ok: true } };
+  } catch (err) {
+    return fail("facade", err, "Could not save the façade.");
   }
 }

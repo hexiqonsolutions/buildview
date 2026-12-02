@@ -43,6 +43,7 @@ import {
 import { getErrorMessage, PublicError } from "@/lib/errors/public";
 import { validateTemplate, type ActivityPlan } from "@/lib/progression/template";
 import { isConstructionMethod, type ConstructionMethod } from "@/lib/progression/methods";
+import { stagesForActivity } from "@/lib/progression/trade-groups";
 import { logAuditEvent } from "@/lib/activity/audit";
 import { notifyProjectTeam, progressionLink, teamMemberName } from "@/lib/notifications/team";
 import { logServerError } from "@/lib/errors/server";
@@ -430,7 +431,7 @@ export async function recordObservation(input: unknown): Promise<Result> {
     if (!data?.activities.some((a) => a.key === activityKey)) {
       return { ok: false, error: "Unknown activity." };
     }
-    if (!data.stages.some((s) => s.key === stageKey)) return { ok: false, error: "Unknown stage." };
+    if (!stagesForActivity(data.stages, activityKey).some((s) => s.key === stageKey)) return { ok: false, error: "Unknown stage." };
 
     const verifier = canVerifyProgression(actor.role);
     const now = new Date().toISOString();
@@ -633,7 +634,7 @@ async function templateStaff(projectId: string | null) {
 
 /** BuildView default trades / stages / N/A rules (for the editor). */
 export async function getDefaultTemplate(method: ConstructionMethod = "conventional"): Promise<{
-  activities: { key: string; name: string; weight: number }[];
+  activities: { key: string; name: string; weight: number; group: string | null }[];
   stages: { key: string; name: string; credit: number }[];
   naRules: { zoneType: string; activityKey: string }[];
 } | null> {
@@ -646,14 +647,17 @@ export async function getDefaultTemplate(method: ConstructionMethod = "conventio
       admin.from("completion_na_rules" as never).select("*").is("project_id", null),
     ]);
     return {
-      activities: ((a.data ?? []) as unknown as Array<{ key: string; name: string; weight: number; method?: string | null }>)
+      activities: ((a.data ?? []) as unknown as Array<{ key: string; name: string; weight: number; method?: string | null; group_name?: string | null }>)
         .filter((x) => (x.method ?? "conventional") === method)
         .map((x) => ({
         key: x.key,
         name: x.name,
         weight: Number(x.weight),
+        group: x.group_name ?? null,
       })),
-      stages: ((st.data ?? []) as unknown as Array<{ key: string; name: string; credit: number }>).map((x) => ({
+      stages: ((st.data ?? []) as unknown as Array<{ key: string; name: string; credit: number; activity_key?: string | null }>)
+        .filter((x) => !x.activity_key)
+        .map((x) => ({
         key: x.key,
         name: x.name,
         credit: Number(x.credit),
@@ -690,8 +694,11 @@ export async function saveCompletionTemplate(input: unknown): Promise<Result> {
     });
 
     const hasMethodColumn = !projectId && (await activitiesHaveMethod());
+    const hasGroups = await activitiesHaveGroups();
     for (const table of ["completion_activities", "completion_stages", "completion_na_rules"]) {
-      const del = admin.from(table as never).delete();
+      let del = admin.from(table as never).delete();
+      // A trade's own stages (e.g. Electrical) are kept; only shared stages are replaced.
+      if (table === "completion_stages" && hasGroups) del = del.is("activity_key", null);
       // Default trades are per construction method; stages and N/A rules are shared.
       const { error } = projectId
         ? await del.eq("project_id", projectId)
@@ -701,9 +708,10 @@ export async function saveCompletionTemplate(input: unknown): Promise<Result> {
       if (error && !(table === "completion_na_rules" && isMissingTable(error))) throw error;
     }
     const { error: aErr } = await admin.from("completion_activities" as never).insert(
-      template.activities.map((a) => ({
+      template.activities.map((a, i) => ({
         project_id: projectId,
         ...(hasMethodColumn ? { method: defaultsMethod } : {}),
+        ...(hasGroups ? { group_name: activities[i]?.group?.trim() || null } : {}),
         key: a.key,
         name: a.name,
         weight: a.weight,
@@ -817,6 +825,15 @@ export async function saveActivityPlans(input: unknown): Promise<Result> {
   } catch (err) {
     return fail("zones:plans", err, "Could not save the plan.");
   }
+}
+
+/** completion_activities.group_name / completion_stages.activity_key exist (migration 062). */
+async function activitiesHaveGroups(): Promise<boolean> {
+  const { error } = await createServiceRoleClient()
+    .from("completion_activities" as never)
+    .select("group_name")
+    .limit(1);
+  return !error;
 }
 
 /** completion_activities.method exists (migration 053). */

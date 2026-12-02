@@ -32,6 +32,8 @@ import {
   setChecklistEvidence,
   setChecklistSchedule,
   setPhaseSchedule,
+  setFacadeCell,
+  type ChecklistFacade,
   updateChecklistStep,
   verifyChecklistStep,
   type ChecklistList,
@@ -46,6 +48,7 @@ import {
 import { uploadStepPhoto } from "@/lib/progression/photo-upload";
 import { EditStepsDialog } from "@/components/projects/progression/edit-steps-dialog";
 import { cn, formatDate } from "@/lib/utils";
+import { FACADE_ELEVATIONS, FACADE_ELEVATION_LABELS, FACADE_STAGES, facadeCredit, type FacadeElevation } from "@/lib/progression/facade";
 
 type Tab = "inside" | "outside" | "site";
 type PendingAction = { step: ChecklistStep; action: "start" | "done" };
@@ -227,6 +230,29 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
     }
   }
 
+  async function setFacade(floor: string, elevation: FacadeElevation, stage: string) {
+    const facade = view?.facade;
+    if (!facade) return;
+    const cellKey = `${floor}:${elevation}`;
+    const before = facade.cells[cellKey];
+    const patch = (value: string | undefined) =>
+      setView((v) => {
+        if (!v?.facade) return v;
+        const cells = { ...v.facade.cells };
+        if (!value || value === "not_started") delete cells[cellKey];
+        else cells[cellKey] = value;
+        const next = { ...v, facade: { ...v.facade, cells } };
+        if (currentKey) cacheRef.current.set(currentKey, next);
+        return next;
+      });
+    patch(stage);
+    const r = await setFacadeCell({ projectId, buildingId: facade.buildingId, floorId: floor, elevation, stage });
+    if (!r.ok) {
+      patch(before);
+      setToast({ kind: "error", text: r.error });
+    } else void refresh();
+  }
+
   async function toggleNa(step: ChecklistStep) {
     patchStep(step.id, { na: !step.na });
     const r = await setChecklistStepNa({ projectId, stepId: step.id, na: !step.na });
@@ -310,6 +336,10 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
             })
           }
         /> : null}
+
+      {tab === "outside" && view?.facade && view.facade.floors.length > 0 ? (
+        <FacadeGrid facade={view.facade} canEdit={canEdit} onSet={(floor, elevation, stage) => void setFacade(floor, elevation, stage)} />
+      ) : null}
 
       {/* Next up */}
       {next && canEdit ? (
@@ -402,6 +432,9 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
                   <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">{pct(phase.percent)}</span>
                   {isOpen ? <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden /> : <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden />}
                 </button>
+                {view.facade && phase.key === view.facade.phaseKey && view.facade.percent != null ? (
+                  <p className="-mt-1 pb-2 pl-12 pr-4 text-xs text-sky-800 dark:text-sky-300">% comes from the façade grid above.</p>
+                ) : null}
                 <PhasePlanLine
                   phase={phase}
                   canEdit={canEdit}
@@ -546,6 +579,112 @@ function ListsCard({ lists, canEdit, onPlan }: { lists: ChecklistList[]; canEdit
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** External plaster by elevation × floor: tap a cell as the scaffold comes down. */
+function FacadeGrid({
+  facade,
+  canEdit,
+  onSet,
+}: {
+  facade: ChecklistFacade;
+  canEdit: boolean;
+  onSet: (floorId: string, elevation: FacadeElevation, stage: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const counts = { done: 0, total: 0 };
+  for (const f of facade.floors) {
+    for (const e of FACADE_ELEVATIONS) {
+      const stage = facade.cells[`${f.id}:${e}`] ?? "not_started";
+      if (stage === "na") continue;
+      counts.total += 1;
+      if (stage === "cured") counts.done += 1;
+    }
+  }
+  const tone = (stage: string) => {
+    const c = facadeCredit(stage);
+    if (c == null) return "bg-slate-50 text-slate-400 dark:bg-slate-900 dark:text-slate-500";
+    if (c >= 100) return "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100";
+    if (c >= 80) return "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100";
+    if (c > 0) return "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100";
+    return "bg-white text-slate-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700";
+  };
+  const short: Record<string, string> = { not_started: "—", base_coat: "Base", final_coat: "Final", cured: "Cured", na: "N/A" };
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium text-slate-900 dark:text-white">{facade.phaseName} · façade</span>
+          <span className="block text-xs text-slate-500">
+            {facade.percent == null
+              ? "By elevation and floor. Nothing marked yet."
+              : `${counts.done} of ${counts.total} panels cured`}
+          </span>
+        </span>
+        <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-900 dark:text-white">
+          {facade.percent == null ? "—" : `${Math.round(facade.percent)}%`}
+        </span>
+        {open ? <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden /> : <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden />}
+      </button>
+      {open ? (
+        <div className="space-y-2 border-t border-slate-100 px-3 pb-3 pt-2 dark:border-slate-800">
+          <p className="px-1 text-xs text-slate-500">
+            {FACADE_STAGES.map((st) => `${st.name} ${st.credit}%`).join(" · ")}. Once any panel is marked, this grid sets the {facade.phaseName.toLowerCase()} %.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[300px] border-separate border-spacing-1 text-xs">
+              <thead>
+                <tr className="text-left text-slate-500">
+                  <th scope="col" className="px-1 font-semibold">Floor</th>
+                  {FACADE_ELEVATIONS.map((e) => (
+                    <th key={e} scope="col" className="px-1 font-semibold">
+                      {FACADE_ELEVATION_LABELS[e]}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {facade.floors.map((f) => (
+                  <tr key={f.id}>
+                    <th scope="row" className="max-w-[90px] truncate px-1 text-left font-medium text-slate-700 dark:text-slate-300">
+                      {f.name}
+                    </th>
+                    {FACADE_ELEVATIONS.map((e) => {
+                      const stage = facade.cells[`${f.id}:${e}`] ?? "not_started";
+                      const label = `${FACADE_ELEVATION_LABELS[e]} elevation, ${f.name}`;
+                      return (
+                        <td key={e}>
+                          {canEdit ? (
+                            <select
+                              aria-label={label}
+                              value={stage}
+                              onChange={(ev) => onSet(f.id, e, ev.target.value)}
+                              className={cn("h-10 w-full min-w-[64px] cursor-pointer rounded-md border-0 px-1.5 text-xs font-medium", tone(stage))}
+                            >
+                              {FACADE_STAGES.map((st) => (
+                                <option key={st.key} value={st.key}>
+                                  {st.name}
+                                </option>
+                              ))}
+                              <option value="na">N/A (no wall here)</option>
+                            </select>
+                          ) : (
+                            <span title={label} className={cn("block rounded-md px-1.5 py-2 text-center font-medium", tone(stage))}>
+                              {short[stage] ?? stage}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

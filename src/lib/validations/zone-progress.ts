@@ -96,6 +96,8 @@ export const saveTemplateSchema = z
             key: z.string().max(60).nullable().optional(),
             name: text("Trade", { max: 60 }),
             weight: z.number().min(0).max(100),
+            /** Column group, e.g. "MEP" (migration 062). */
+            group: z.string().trim().max(40).nullable().optional(),
           })
           .strict()
       )

@@ -17,7 +17,13 @@ import {
  *   Floor %           = zones weighted by area | 1 | custom weight
  */
 
-export type CompletionActivity = { key: string; name: string; weight: number };
+export type CompletionActivity = {
+  key: string;
+  name: string;
+  weight: number;
+  /** Shown together as one column, e.g. "MEP" (migration 062). */
+  group?: string | null;
+};
 
 export type ZoneRecord = {
   id: string;
