@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getClients } from "@/lib/data/clients";
 import { getProjectInvoices } from "@/lib/data/invoices";
 import { getProjectDetail, getProjectTeam, getProjectWithClient } from "@/lib/data/projects";
+import { getProgressionTimeline } from "@/lib/data/progression-timeline";
 import { getProjectProgression } from "@/lib/data/progression";
 import { EditProjectDetailsDialog } from "@/components/admin/edit-project-details-dialog";
 import { getProjectSpatialHierarchy } from "@/lib/actions/buildings";
@@ -56,7 +57,7 @@ export default async function AdminProjectDetailPage({
   const allowProgression =
     !isPortfolioClient && currentUser ? canViewProgression(currentUser.role) : false;
 
-  const [detail, invoices, spatialHierarchy, team, projectMedia, clients, progression, propertyData] =
+  const [detail, invoices, spatialHierarchy, team, projectMedia, clients, progression, propertyData, progressionTimeline] =
     await Promise.all([
       getProjectDetail(id),
       getProjectInvoices(id),
@@ -68,6 +69,7 @@ export default async function AdminProjectDetailPage({
         ? getProjectProgression(id, floorSelections).catch(() => null)
         : Promise.resolve(null),
       isPropertyClient ? getPropertyEditorData(id).catch(() => null) : Promise.resolve(null),
+      allowProgression ? getProgressionTimeline(id) : Promise.resolve([]),
     ]);
   const latestTour = detail.tours[0] ?? null;
 
@@ -173,6 +175,7 @@ export default async function AdminProjectDetailPage({
         documents={detail.documents}
         issues={detail.issues}
         timeline={detail.timeline}
+        progressionTimeline={progressionTimeline}
         invoices={invoices}
         team={team}
         canUploadMatterport={allowMatterportUpload}

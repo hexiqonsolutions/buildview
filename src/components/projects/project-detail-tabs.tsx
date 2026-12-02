@@ -141,6 +141,8 @@ interface ProjectDetailTabsProps {
   documents: Document[];
   issues: IssueWithRelations[];
   timeline: TimelineEventWithRelations[];
+  /** Checklist work by place and day (progression v2), shown on the Timeline only. */
+  progressionTimeline?: TimelineEventWithRelations[];
   invoices: Invoice[];
   team?: ProjectTeamMember[];
   variant?: "ops" | "intel";
@@ -183,6 +185,7 @@ export function ProjectDetailTabs({
   documents,
   issues,
   timeline,
+  progressionTimeline = [],
   invoices,
   team = [],
   variant = "ops",
@@ -219,6 +222,9 @@ export function ProjectDetailTabs({
     0
   );
 
+  // Timeline = uploads and updates + checklist work. Site Images stay uploads only.
+  const timelineAll = useMemo(() => [...timeline, ...progressionTimeline], [timeline, progressionTimeline]);
+
   const openScansTab = () => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", "scans");
@@ -235,7 +241,7 @@ export function ProjectDetailTabs({
     ...(showConstructionTabs
       ? [
           { id: "photos", label: "Site Images", badge: sitePhotoCount },
-          { id: "timeline", label: "Timeline", badge: timeline.length },
+          { id: "timeline", label: "Timeline", badge: timelineAll.length },
           ...(showProgression && progression
             ? [
                 {
@@ -248,10 +254,11 @@ export function ProjectDetailTabs({
                 },
               ]
             : []),
-          { id: "reports", label: "Reports", badge: reports.length },
         ]
       : []),
-    { id: "documents", label: "Documents", badge: documents.length },
+    showConstructionTabs
+      ? { id: "documents", label: "Reports & Documents", badge: reports.length + documents.length }
+      : { id: "documents", label: "Documents", badge: documents.length },
     { id: "team", label: "Team", badge: team.length },
     ...(showConstructionTabs
       ? [
@@ -298,7 +305,7 @@ export function ProjectDetailTabs({
   }
 
   return (
-    <TabWorkspace variant={variant} defaultTab="overview" tabs={tabs}>
+    <TabWorkspace variant={variant} defaultTab="overview" tabs={tabs} aliases={{ reports: "documents" }}>
       <TabPanel value="overview" className="mt-4 space-y-5 sm:mt-6 sm:space-y-8">
         {isPortfolioIntel && property ? (
           <PropertyPage
@@ -412,12 +419,12 @@ export function ProjectDetailTabs({
           <TabPanel value="timeline" className="mt-6">
             <TabSectionHeader
               title="Timeline"
-              description="Progress milestones, photos, and notes."
+              description="Updates, scans, issues and checklist work, day by day."
               canUpload={canUploadContent}
               uploadHref={uploadHref ? `${uploadHref}?type=timeline` : undefined}
               uploadLabel="Add Update"
             />
-            <TimelineView events={timeline} />
+            <TimelineView events={timelineAll} />
           </TabPanel>
 
           {showProgression && progression ? (
@@ -426,7 +433,12 @@ export function ProjectDetailTabs({
             </TabPanel>
           ) : null}
 
-          <TabPanel value="reports" className="mt-6 space-y-6">
+        </>
+      )}
+
+      <TabPanel value="documents" className="mt-6 space-y-10">
+        {showConstructionTabs ? (
+          <section className="space-y-6">
             <TabSectionHeader
               title="Reports"
               description="Progress and inspection reports."
@@ -436,11 +448,9 @@ export function ProjectDetailTabs({
             />
             <ProjectAiSummaryPanel summary={aiSummary} compact />
             <ProjectReportsSection reports={reports} />
-          </TabPanel>
-        </>
-      )}
-
-      <TabPanel value="documents" className="mt-6">
+          </section>
+        ) : null}
+        <section>
         <TabSectionHeader
           title="Documents"
           description="Drawings, contracts, and project files."
@@ -449,6 +459,7 @@ export function ProjectDetailTabs({
           uploadLabel="Upload Document"
         />
         <ProjectDocumentsSection folders={folders} documents={documents} />
+        </section>
       </TabPanel>
 
       <TabPanel value="team" className="mt-6">

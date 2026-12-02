@@ -17,6 +17,8 @@ export const TAB_PARAM = "tab";
 interface TabWorkspaceProps {
   tabs: TabWorkspaceItem[];
   defaultTab?: string;
+  /** Old tab ids that now open another tab, e.g. { reports: "documents" }. */
+  aliases?: Record<string, string>;
   /** @deprecated Variants are unified — kept for backward compatibility */
   variant?: "ops" | "intel";
   className?: string;
@@ -30,6 +32,7 @@ interface TabWorkspaceProps {
 export function TabWorkspace({
   tabs,
   defaultTab,
+  aliases,
   className,
   children,
 }: TabWorkspaceProps) {
@@ -38,10 +41,12 @@ export function TabWorkspace({
   const searchParams = useSearchParams();
 
   const activeTab = useMemo(() => {
-    const fromUrl = searchParams.get(TAB_PARAM);
+    const raw = searchParams.get(TAB_PARAM);
+    // Old links to a tab that was merged into another (e.g. ?tab=reports).
+    const fromUrl = raw && aliases?.[raw] ? aliases[raw] : raw;
     if (fromUrl && tabs.some((t) => t.id === fromUrl && !t.disabled)) return fromUrl;
     return defaultTab ?? tabs.find((t) => !t.disabled)?.id ?? tabs[0]?.id ?? "overview";
-  }, [searchParams, tabs, defaultTab]);
+  }, [searchParams, tabs, defaultTab, aliases]);
 
   const onTabChange = useCallback(
     (value: string) => {

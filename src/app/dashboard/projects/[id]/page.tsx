@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getProjectInvoices } from "@/lib/data/invoices";
 import { getProjectDetail, getProjectTeam, getProjectWithClient } from "@/lib/data/projects";
+import { getProgressionTimeline } from "@/lib/data/progression-timeline";
 import { getProjectProgression } from "@/lib/data/progression";
 import { getProjectSpatialHierarchy } from "@/lib/actions/buildings";
 import { getProjectMedia } from "@/lib/actions/project-media";
@@ -62,7 +63,7 @@ export default async function ProjectDetailPage({
   const allowProgression =
     !isPortfolioClient && userEarly ? canViewProgression(userEarly.role) : false;
 
-  const [detail, invoices, spatialHierarchy, team, media, progression, propertyView] =
+  const [detail, invoices, spatialHierarchy, team, media, progression, propertyView, progressionTimeline] =
     await Promise.all([
       getProjectDetail(id).catch(() => EMPTY_DETAIL),
       getProjectInvoices(id).catch(() => []),
@@ -73,6 +74,7 @@ export default async function ProjectDetailPage({
         ? getProjectProgression(id, floorSelections).catch(() => null)
         : Promise.resolve(null),
       isPropertyDashboard(client?.dashboard_type) ? getProjectBuyerProperty(id) : Promise.resolve(null),
+      allowProgression ? getProgressionTimeline(id) : Promise.resolve([]),
     ]);
   const property = propertyView && hasPropertyContent(propertyView) ? propertyView : null;
 
@@ -135,6 +137,7 @@ export default async function ProjectDetailPage({
           documents={detail.documents}
           issues={detail.issues}
           timeline={detail.timeline}
+          progressionTimeline={progressionTimeline}
           invoices={invoices}
           team={team}
           canUploadMatterport={allowMatterportUpload}

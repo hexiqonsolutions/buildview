@@ -27,7 +27,7 @@ const stats = [
     label: "Reports",
     hint: "Progress & inspections",
     emptyHint: "No reports yet",
-    tab: "reports",
+    tab: "documents",
     icon: FileText,
   },
   {
