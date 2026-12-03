@@ -3,7 +3,6 @@ import type { LucideIcon } from "lucide-react";
 import {
   LayoutDashboard,
   FolderKanban,
-  FileText,
   FolderOpen,
   ReceiptIndianRupee,
   Building2,
@@ -63,8 +62,6 @@ type PortalNavItem = {
 const CONSTRUCTION_NAV: PortalNavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/dashboard/projects", label: "Projects", icon: FolderKanban },
-  { href: "/dashboard/reports", label: "Reports", icon: FileText },
-  { href: "/dashboard/documents", label: "Documents", icon: FolderOpen },
   { href: "/dashboard/invoices", label: "Invoices", icon: ReceiptIndianRupee },
 ];
 
