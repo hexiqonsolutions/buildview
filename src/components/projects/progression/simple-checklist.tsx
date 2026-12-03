@@ -305,7 +305,10 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
             <span className="truncate font-display text-lg font-semibold text-slate-900 dark:text-white">{placeLabel}</span>
             {tab !== "site" ? <ChevronDown className="h-5 w-5 shrink-0 text-slate-500" aria-hidden /> : null}
           </button>
-          <span className="font-display text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{pct(headerPercent)}</span>
+          <span className="shrink-0 text-right">
+            <span className="block font-display text-2xl font-bold leading-none tabular-nums text-slate-900 dark:text-white">{pct(headerPercent)}</span>
+            <span className="mt-1 block text-xs text-slate-500">{tab === "inside" ? "this floor" : tab === "outside" ? (outsideFloor ? "this floor" : "this building") : "site works"}</span>
+          </span>
         </div>
         <div role="tablist" aria-label="Checklist part" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
           {(
@@ -332,7 +335,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-slate-500">
-            Project {pct(overview.percent)} = Inside {overview.split.inside}% · Outside {overview.split.outside}% · Site {overview.split.site}%
+            Tabs show the whole project. Project {pct(overview.percent)} = Inside {overview.split.inside}% · Outside {overview.split.outside}% · Site {overview.split.site}%
           </p>
           {overview.canManage ? (
             <div className="flex items-center gap-1">
