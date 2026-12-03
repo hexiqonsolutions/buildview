@@ -1160,7 +1160,8 @@ export async function setFacesBulk(input: unknown): Promise<Result<{ floors: num
       // Faces marked N/A on a floor stay N/A.
       const { data: existing, error: readError } = await table.select("step_id, face, state").in("step_id", ids);
       if (readError) error = readError;
-      const na = new Set(((existing ?? []) as FaceRow[]).filter((f) => f.state === "na").map((f) => `${f.step_id}:${f.face}`));
+      // N/A faces stay N/A; faces already done keep their day.
+      const na = new Set(((existing ?? []) as FaceRow[]).map((f) => `${f.step_id}:${f.face}`));
       const now = new Date().toISOString();
       const today = todayInIndia();
       const rows = ids.flatMap((stepId) =>

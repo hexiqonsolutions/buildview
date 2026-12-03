@@ -600,7 +600,12 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
             return null;
           }}
           onSave={async ({ layer, floorIds, done, notDone }) => {
-            const buildingId = view.facade!.buildingId;
+            const facade = view.facade!;
+            const buildingId = facade.buildingId;
+            const cells = floorIds.map((id) => facade.cells[`${id}:${layer}`]);
+            // Only send what changes: sides to tick that aren't done yet, sides to untick that are.
+            done = done.filter((f) => cells.some((c) => c && c[f] !== "done" && c[f] !== "na"));
+            notDone = notDone.filter((f) => cells.some((c) => c?.[f] === "done"));
             if (done.length) {
               const r = await setFacesBulk({ projectId, buildingId, layer, faces: done, floorIds, state: "done" });
               if (!r.ok) return r.error;
