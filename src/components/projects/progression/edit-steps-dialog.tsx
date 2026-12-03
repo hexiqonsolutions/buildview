@@ -11,6 +11,9 @@ import { cn } from "@/lib/utils";
 type DraftStep = { key: string; id: string | null; title: string; photoExpected: boolean; used: boolean };
 type DraftPhase = { number: number; name: string; weight: string; steps: DraftStep[] };
 
+/** What a list's weights are a share of: a floor (Inside), Outside, or Site works. */
+const shareOf = (track: string) => (track === "external" || track === "external_floor" ? "Outside" : track === "site" ? "Site works" : "a floor");
+
 let seq = 0;
 const k = () => `d${++seq}`;
 
@@ -159,7 +162,7 @@ export function EditStepsDialog({
                   <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
                     {(() => {
                       const d = (loaded[l.templateId] as { ok: true; data: EditableList }).data;
-                      return `${d.phases.length} ${d.phases.length === 1 ? "phase" : "phases"} · ${d.totalWeight}% of a floor`;
+                      return `${d.phases.length} ${d.phases.length === 1 ? "phase" : "phases"} · ${d.totalWeight}% of ${shareOf(d.track)}`;
                     })()}
                   </span>
                 ) : null}
@@ -179,7 +182,7 @@ export function EditStepsDialog({
         ) : (
           <div className="space-y-4">
             <p className={cn("text-sm font-medium tabular-nums", weightOk ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")} aria-live="polite">
-              This list is {list.totalWeight}% of each floor · phase weights add up to {Math.round(weightSum * 100) / 100}%{" "}
+              This list is {list.totalWeight}% of {shareOf(list.track) === "a floor" ? "each floor" : shareOf(list.track)} · phase weights add up to {Math.round(weightSum * 100) / 100}%{" "}
               {weightOk ? "✓" : `· must be ${list.totalWeight}%`}
             </p>
             {others.map((o) => (

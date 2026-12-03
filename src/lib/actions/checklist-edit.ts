@@ -20,7 +20,7 @@ import type { UserRole } from "@/lib/types";
 
 export type EditableStep = { id: string | null; title: string; photoExpected: boolean; used: boolean };
 export type EditablePhase = { number: number; name: string; weight: number; steps: EditableStep[] };
-export type EditableList = { templateId: string; baseKey: string; name: string; isProjectCopy: boolean; totalWeight: number; phases: EditablePhase[] };
+export type EditableList = { templateId: string; baseKey: string; name: string; track: string; isProjectCopy: boolean; totalWeight: number; phases: EditablePhase[] };
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -76,6 +76,7 @@ export async function getEditableList(input: { projectId: string; templateId: st
         templateId: list.tpl.id,
         baseKey: list.tpl.base_key ?? list.tpl.key,
         name: list.tpl.name,
+        track: list.tpl.track,
         isProjectCopy: Boolean(list.tpl.project_id),
         totalWeight: Math.round(ordered.reduce((sum, p) => sum + p.weight, 0) * 100) / 100,
         phases: ordered,
