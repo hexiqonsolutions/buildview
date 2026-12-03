@@ -23,14 +23,19 @@ interface ProfileFormProps {
   client?: Client | null;
 }
 
+/** Email and WhatsApp sending are not set up yet: switches show off and can't be changed. */
+const NOTIFICATIONS_LIVE = false;
+
 function PreferenceSwitch({
   checked,
   onCheckedChange,
   label,
+  disabled = false,
 }: {
   checked: boolean;
   onCheckedChange: (next: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -38,10 +43,15 @@ function PreferenceSwitch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        "relative h-6 w-11 cursor-pointer rounded-full transition-colors duration-200",
-        checked ? "bg-slate-900 dark:bg-white" : "bg-slate-200 dark:bg-slate-700"
+        "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200",
+        disabled
+          ? "cursor-not-allowed bg-slate-200 opacity-60 dark:bg-slate-700"
+          : checked
+            ? "cursor-pointer bg-slate-900 dark:bg-white"
+            : "cursor-pointer bg-slate-200 dark:bg-slate-700"
       )}
     >
       <span
@@ -247,11 +257,19 @@ export function ProfileForm({ user, client }: ProfileFormProps) {
                     </p>
                   </div>
                 </div>
-                <PreferenceSwitch
-                  label="Email notifications"
-                  checked={emailNotifications}
-                  onCheckedChange={setEmailNotifications}
-                />
+                <div className="flex items-center gap-2">
+                  {!NOTIFICATIONS_LIVE ? (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                    Coming soon
+                  </span>
+                  ) : null}
+                  <PreferenceSwitch
+                    label="Email notifications"
+                    checked={NOTIFICATIONS_LIVE && emailNotifications}
+                    onCheckedChange={setEmailNotifications}
+                    disabled={!NOTIFICATIONS_LIVE}
+                  />
+                </div>
               </div>
 
               <div className="space-y-4 p-5">
@@ -267,11 +285,19 @@ export function ProfileForm({ user, client }: ProfileFormProps) {
                       </p>
                     </div>
                   </div>
-                  <PreferenceSwitch
-                    label="WhatsApp alerts"
-                    checked={whatsappNotifications}
-                    onCheckedChange={setWhatsappNotifications}
-                  />
+                  <div className="flex items-center gap-2">
+                    {!NOTIFICATIONS_LIVE ? (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                    Coming soon
+                  </span>
+                    ) : null}
+                    <PreferenceSwitch
+                      label="WhatsApp alerts"
+                      checked={NOTIFICATIONS_LIVE && whatsappNotifications}
+                      onCheckedChange={setWhatsappNotifications}
+                      disabled={!NOTIFICATIONS_LIVE}
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -323,7 +349,7 @@ export function ProfileForm({ user, client }: ProfileFormProps) {
             </div>
           </form>
           <div className="mt-4">
-            <TeamWhatsAppPrefs />
+            <TeamWhatsAppPrefs paused={!NOTIFICATIONS_LIVE} />
           </div>
         </TabsContent>
 

@@ -27,7 +27,7 @@ const MODES: { value: WhatsAppMode; label: string }[] = [
  * Per-event WhatsApp choice for project team activity. Everything always
  * reaches the bell instantly; this only decides WhatsApp.
  */
-export function TeamWhatsAppPrefs() {
+export function TeamWhatsAppPrefs({ paused = false }: { paused?: boolean } = {}) {
   const [view, setView] = useState<TeamPrefsView | null>(null);
   const [savingEvent, setSavingEvent] = useState<TeamEvent | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -81,7 +81,7 @@ export function TeamWhatsAppPrefs() {
           type="button"
           variant="outline"
           size="sm"
-          disabled={testing || !view.whatsappReady}
+          disabled={paused || testing || !view.whatsappReady}
           onClick={() =>
             startTest(async () => {
               setMessage(null);
@@ -95,12 +95,16 @@ export function TeamWhatsAppPrefs() {
         </Button>
       </div>
 
-      {!view.whatsappReady ? (
+      {paused ? (
+        <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          WhatsApp alerts are coming soon. Until then, everything shows in your notifications bell.
+        </p>
+      ) : !view.whatsappReady ? (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           Turn on WhatsApp alerts and save your mobile number above to receive these.
         </p>
       ) : null}
-      {!view.available ? (
+      {!paused && !view.available ? (
         <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
           These choices become active once BuildView finishes the notification update.
         </p>
@@ -126,10 +130,10 @@ export function TeamWhatsAppPrefs() {
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    disabled={savingEvent === event || !view.available}
+                    disabled={paused || savingEvent === event || !view.available}
                     onClick={() => choose(event, m.value)}
                     className={cn(
-                      "min-h-9 min-w-16 rounded-md px-2.5 font-medium transition-colors disabled:opacity-60",
+                      "min-h-9 min-w-16 rounded-md px-2.5 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
                       active
                         ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
