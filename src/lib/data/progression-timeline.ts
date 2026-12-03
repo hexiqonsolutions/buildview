@@ -15,7 +15,16 @@ export const PROGRESSION_EVENT_PREFIX = "progression:";
 
 /** A Timeline entry built from the checklist, with its counts for summaries. */
 export type ProgressionTimelineEvent = TimelineEventWithRelations & {
-  checklist: { place: string; done: number; started: number; checked: number; fixing: number; undone: number };
+  checklist: {
+    place: string;
+    done: number;
+    started: number;
+    checked: number;
+    fixing: number;
+    undone: number;
+    /** Step titles per kind, for the compact timeline row. */
+    steps: { done: string[]; started: string[]; checked: string[]; fixing: string[]; undone: string[] };
+  };
 };
 
 type LogRow = { progression_id: string; step_id: string; action: string; work_date: string | null; actor_id: string | null; created_at: string };
@@ -104,7 +113,8 @@ export async function getProgressionTimeline(projectId: string): Promise<Progres
       : [];
     const photoUrl = new Map(photoRows.map((p, i) => [p.id, signed[i]?.signedUrl ?? ""]));
 
-    const titles = (ids: string[]) => ids.map((id) => stepTitle.get(id) ?? "Step").join("; ");
+    const list = (ids: string[]) => ids.map((id) => stepTitle.get(id) ?? "Step");
+    const titles = (ids: string[]) => list(ids).join("; ");
     const out: ProgressionTimelineEvent[] = [];
     for (const [key, g] of groups) {
       const done = [...g.last].filter(([, a]) => a === "ended").map(([id]) => id);
@@ -160,7 +170,15 @@ export async function getProgressionTimeline(projectId: string): Promise<Progres
         updated_at: g.lastAt,
         deleted_at: null,
         timeline_photos: photos,
-        checklist: { place: where, done: done.length, started: started.length, checked: checked.length, fixing: fix.length, undone: undone.length },
+        checklist: {
+          place: where,
+          done: done.length,
+          started: started.length,
+          checked: checked.length,
+          fixing: fix.length,
+          undone: undone.length,
+          steps: { done: list(done), started: list(started), checked: list(checked), fixing: list(fix), undone: list(undone) },
+        },
       } as unknown as ProgressionTimelineEvent);
     }
     return out;
