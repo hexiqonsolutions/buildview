@@ -41,6 +41,7 @@ export function EditStepsDialog({
   onSaved: (message: string) => void;
 }) {
   const [templateId, setTemplateId] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<Record<string, { ok: true; data: EditableList } | { ok: false; error: string }>>({});
   const [list, setList] = useState<EditableList | null>(null);
   const [phases, setPhases] = useState<DraftPhase[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -50,23 +51,41 @@ export function EditStepsDialog({
     if (open) setTemplateId((cur) => cur ?? lists[0]?.templateId ?? null);
   }, [open, lists]);
 
+  // Load every list at once, so each tab can say what it holds (a floor's
+  // phases are split across lists, e.g. Structure 30% + Finishing 70%).
   useEffect(() => {
-    if (!open || !templateId) return;
+    if (!open) return;
     let cancelled = false;
-    setList(null);
-    setError(null);
-    getEditableList({ projectId, templateId }).then((r) => {
-      if (cancelled) return;
-      if (!r.ok) setError(r.error);
-      else {
-        setList(r.data);
-        setPhases(toDraft(r.data.phases));
-      }
+    setLoaded({});
+    Promise.all(
+      lists.map(async (l) => {
+        const r = await getEditableList({ projectId, templateId: l.templateId }).catch(() => ({ ok: false as const, error: "Could not load the list." }));
+        return [l.templateId, r] as const;
+      })
+    ).then((entries) => {
+      if (!cancelled) setLoaded(Object.fromEntries(entries));
     });
     return () => {
       cancelled = true;
     };
-  }, [open, projectId, templateId]);
+  }, [open, projectId, lists]);
+
+  useEffect(() => {
+    setList(null);
+    setError(null);
+    const r = templateId ? loaded[templateId] : undefined;
+    if (!r) return;
+    if (!r.ok) setError(r.error);
+    else {
+      setList(r.data);
+      setPhases(toDraft(r.data.phases));
+    }
+  }, [loaded, templateId]);
+
+  const others = lists.filter((l) => l.templateId !== templateId).flatMap((l) => {
+    const r = loaded[l.templateId];
+    return r?.ok ? [{ templateId: l.templateId, name: l.name, phases: r.data.phases.map((p) => p.name) }] : [];
+  });
 
   const weightSum = phases.reduce((s, p) => s + (Number(p.weight) || 0), 0);
   const weightOk = list ? Math.abs(weightSum - list.totalWeight) <= 0.01 : false;
@@ -122,7 +141,7 @@ export function EditStepsDialog({
         </DialogHeader>
 
         {lists.length > 1 ? (
-          <div role="radiogroup" aria-label="List" className="inline-flex rounded-lg bg-slate-100 p-1 text-sm dark:bg-slate-800">
+          <div role="radiogroup" aria-label="List" className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 text-sm dark:bg-slate-800">
             {lists.map((l) => (
               <button
                 key={l.templateId}
@@ -131,11 +150,19 @@ export function EditStepsDialog({
                 aria-checked={templateId === l.templateId}
                 onClick={() => setTemplateId(l.templateId)}
                 className={cn(
-                  "min-h-10 rounded-md px-3 font-medium",
+                  "min-h-10 rounded-md px-3 py-1.5 text-left font-medium",
                   templateId === l.templateId ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white" : "text-slate-600 dark:text-slate-300"
                 )}
               >
-                {l.name}
+                <span className="block">{l.name}</span>
+                {loaded[l.templateId]?.ok ? (
+                  <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
+                    {(() => {
+                      const d = (loaded[l.templateId] as { ok: true; data: EditableList }).data;
+                      return `${d.phases.length} ${d.phases.length === 1 ? "phase" : "phases"} · ${d.totalWeight}% of a floor`;
+                    })()}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -152,8 +179,19 @@ export function EditStepsDialog({
         ) : (
           <div className="space-y-4">
             <p className={cn("text-sm font-medium tabular-nums", weightOk ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")} aria-live="polite">
-              Phase weights add up to {Math.round(weightSum * 100) / 100}% {weightOk ? "✓" : `· must be ${list.totalWeight}%`}
+              This list is {list.totalWeight}% of each floor · phase weights add up to {Math.round(weightSum * 100) / 100}%{" "}
+              {weightOk ? "✓" : `· must be ${list.totalWeight}%`}
             </p>
+            {others.map((o) => (
+              <p key={o.templateId} className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                The other {o.phases.length} {o.phases.length === 1 ? "phase is" : "phases are"} in{" "}
+                <button type="button" onClick={() => setTemplateId(o.templateId)} className="font-semibold text-[#3f5d12] underline underline-offset-2 dark:text-lime-300">
+                  {o.name}
+                </button>
+                : {o.phases.slice(0, 4).join(", ")}
+                {o.phases.length > 4 ? ` and ${o.phases.length - 4} more` : ""}.
+              </p>
+            ))}
             {phases.map((phase, pi) => (
               <section key={phase.number} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
                 <div className="grid grid-cols-[1fr_6rem] gap-2">
