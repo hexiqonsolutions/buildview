@@ -28,14 +28,14 @@ export type ProgressionTimelineEvent = TimelineEventWithRelations & {
 };
 
 type LogRow = { progression_id: string; step_id: string; action: string; work_date: string | null; actor_id: string | null; created_at: string };
-type ProgRow = { id: string; floor_id: string | null; building_id: string | null; template_id: string };
+type ProgRow = { id: string; floor_id: string | null; building_id: string | null; template_id: string; track?: string | null };
 
 const indiaDate = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 export async function getProgressionTimeline(projectId: string): Promise<ProgressionTimelineEvent[]> {
   try {
     const admin = createServiceRoleClient();
-    const { data: progs } = await admin.from("project_progressions").select("id, floor_id, building_id, template_id").eq("project_id", projectId);
+    const { data: progs } = await admin.from("project_progressions").select("id, floor_id, building_id, template_id, track").eq("project_id", projectId);
     const progRows = (progs ?? []) as ProgRow[];
     if (progRows.length === 0) return [];
     const { data: tpls } = await admin.from("progression_templates").select("*").in("id", [...new Set(progRows.map((p) => p.template_id))]);
@@ -75,7 +75,12 @@ export async function getProgressionTimeline(projectId: string): Promise<Progres
     const placeOf = (p: ProgRow): { key: string; building: string | null; floor: string | null } => {
       if (p.floor_id) {
         const f = floors.get(p.floor_id);
-        return { key: `f:${p.floor_id}`, building: f ? (buildings.get(f.building_id) ?? null) : null, floor: f?.name ?? "Floor" };
+        const outside = p.track === "external_floor";
+        return {
+          key: `${outside ? "o" : "f"}:${p.floor_id}`,
+          building: f ? (buildings.get(f.building_id) ?? null) : null,
+          floor: `${f?.name ?? "Floor"}${outside ? " · Outside" : ""}`,
+        };
       }
       if (p.building_id) return { key: `b:${p.building_id}`, building: buildings.get(p.building_id) ?? "Building", floor: "Outside" };
       return { key: "site", building: null, floor: "Site works" };

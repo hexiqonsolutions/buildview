@@ -12,6 +12,7 @@ import {
 } from "@/lib/progression/v2-completion";
 import { FACADE_PHASE_STAGES, facadePercent, type FacadeCellRecord } from "@/lib/progression/facade";
 import { isLevelType, type LevelType } from "@/lib/progression/levels";
+import { faceCredit, type FaceRow } from "@/lib/progression/faces";
 
 /**
  * Progression v2 data: a project's Inside / Outside / Site checklists with
@@ -71,7 +72,8 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
   const progIds = progRows.map((r) => r.id);
   const templateIds = [...new Set(progRows.map((r) => r.template_id))];
 
-  const [stepsRes, tplRes, facadeRes, phasePlanRes] = await Promise.all([
+  const hasOutsideFloors = progRows.some((r) => r.track === "external_floor");
+  const [stepsRes, tplRes, facadeRes, phasePlanRes, facesRes] = await Promise.all([
     progIds.length
       ? fetchAllRows((a, b) =>
           admin
@@ -91,7 +93,17 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
     progIds.length
       ? admin.from("progression_phase_schedules" as never).select("progression_id, phase_number, planned_start, planned_end").in("progression_id", progIds)
       : Promise.resolve({ data: [] as unknown[], error: null }),
+    // Faces of per-floor outside steps (migration 065).
+    hasOutsideFloors
+      ? fetchAllRows((a, b) =>
+          admin.from("progression_step_faces" as never).select("step_id, face, state, done_date").eq("project_id", projectId).order("step_id").range(a, b)
+        ).catch(() => ({ data: [] as unknown[], error: null }))
+      : Promise.resolve({ data: [] as unknown[], error: null }),
   ]);
+  const facesByStep = new Map<string, FaceRow[]>();
+  for (const f of ((facesRes as { data: unknown }).data ?? []) as FaceRow[]) {
+    facesByStep.set(f.step_id, [...(facesByStep.get(f.step_id) ?? []), f]);
+  }
   const phasePlans = new Map(
     (((phasePlanRes as { data: unknown }).data ?? []) as Array<{ progression_id: string; phase_number: number; planned_start: string | null; planned_end: string | null }>).map(
       (x) => [`${x.progression_id}:${x.phase_number}`, x]
@@ -123,6 +135,7 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
   const checklists: V2ProjectData["checklists"] = progRows.map((r) => {
     const phases = new Map<number, V2Checklist["phases"][number]>();
     for (const raw of (stepsByProg.get(r.id) ?? []) as Array<{
+      id: string;
       template_step_id: string;
       status: string;
       work_date: string | null;
@@ -151,12 +164,13 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
         doneDate: raw.work_date ?? (raw.ended_at ?? raw.completed_at)?.slice(0, 10) ?? null,
         verified: raw.verification_status === "verified",
         na: Boolean(raw.na),
+        faces: r.track === "external_floor" ? faceCredit(facesByStep.get(raw.id) ?? []) : null,
       });
       phases.set(t.phase_number, phase);
     }
     return {
       id: r.id,
-      scope: r.track === "external" ? "building" : r.track === "site" ? "site" : "floor",
+      scope: r.track === "external" ? "building" : r.track === "external_floor" ? "outside_floor" : r.track === "site" ? "site" : "floor",
       floorId: r.floor_id,
       buildingId: r.building_id,
       track: r.track,

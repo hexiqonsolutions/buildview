@@ -17,14 +17,21 @@ import { validate } from "@/lib/validations/parse";
 import { todayInIndia } from "@/lib/progression/checklist-completion";
 import { plannedPercent } from "@/lib/progression/completion";
 import { FACADE_ELEVATIONS, FACADE_PHASE_STAGES, facadePercent } from "@/lib/progression/facade";
+import { FACES, faceCredit, stepFaces, type Face, type FaceRow, type FaceState } from "@/lib/progression/faces";
+import { stepCredit } from "@/lib/progression/v2-completion";
 import { STORAGE_BUCKETS, type UserRole } from "@/lib/types";
 
 /**
  * Progression v2 checklist (the simple screen): Inside per floor, Outside per
- * building, Site works per project. One action per step: Start → Done.
+ * floor (ticked by face) and per building, Site works per project.
+ * One action per step: Start → Done.
  */
 
-export type ChecklistScope = { kind: "floor"; floorId: string } | { kind: "building"; buildingId: string } | { kind: "site" };
+export type ChecklistScope =
+  | { kind: "floor"; floorId: string }
+  | { kind: "outside_floor"; floorId: string }
+  | { kind: "building"; buildingId: string }
+  | { kind: "site" };
 
 export type ChecklistStep = {
   id: string;
@@ -45,6 +52,8 @@ export type ChecklistStep = {
   note: string | null;
   /** 360 scan linked as evidence. */
   evidence: { id: string; name: string; url: string } | null;
+  /** Per-floor outside steps: Front / Rear / Left / Right (065). */
+  faces: Record<Face, FaceState | null> | null;
 };
 
 export type ChecklistList = {
@@ -86,6 +95,8 @@ export type ChecklistOverview = {
   split: { inside: number; outside: number; site: number };
   floors: { id: string; label: string; buildingName: string; percent: number; levelType: LevelType }[];
   buildings: { id: string; name: string; percent: number }[];
+  /** Floors with an outside list (065), with their outside %. */
+  outsideFloors: { id: string; name: string; buildingId: string; percent: number }[];
   /** Structure, Finishing, Outside and Site across the project, for the overview. */
   stages: ChecklistStageSummary[];
 };
@@ -110,20 +121,20 @@ export type ChecklistView = {
   scans: ChecklistScan[];
   phases: ChecklistPhase[];
   nextStepId: string | null;
-  /** Outside only: external plaster by elevation × floor (migration 062). */
+  /** Outside (whole building): every floor's outside, face by face (065). */
   facade: ChecklistFacade | null;
 };
 
 export type ChecklistFacade = {
   buildingId: string;
-  /** The phase the grid stands in for (its % comes from the grid once used). */
-  phaseKey: string | null;
-  phaseName: string;
+  /** The per-floor layers (plaster, waterproofing, …) by phase number. */
+  layers: { number: number; name: string }[];
   /** Top floor first, as the scaffold comes down. */
-  floors: { id: string; name: string }[];
-  /** `${floorId}:${elevation}` → stage key. */
-  cells: Record<string, string>;
-  percent: number | null;
+  floors: { id: string; name: string; percent: number }[];
+  /** `${floorId}:${layerNumber}` → faces. Missing = no list on that floor. */
+  cells: Record<string, Record<Face, FaceState | null>>;
+  /** `${floorId}:${layerNumber}` → step id, for ticking from the grid. */
+  steps: Record<string, string>;
 };
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -131,6 +142,7 @@ type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const uuid = z.string().uuid();
 const scopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("floor"), floorId: uuid }).strict(),
+  z.object({ kind: z.literal("outside_floor"), floorId: uuid }).strict(),
   z.object({ kind: z.literal("building"), buildingId: uuid }).strict(),
   z.object({ kind: z.literal("site") }).strict(),
 ]);
@@ -179,6 +191,10 @@ export async function getChecklistOverview(projectId: string): Promise<Result<Ch
         split: r.split,
         floors: data.floors.map((f) => ({ id: f.id, label: `${f.buildingName} · ${f.name}`, buildingName: f.buildingName, percent: floorPct.get(f.id) ?? 0, levelType: f.levelType })),
         buildings: data.buildings.map((b) => ({ id: b.id, name: b.name, percent: buildingPct.get(b.id) ?? 0 })),
+        outsideFloors: data.floors.flatMap((f) => {
+          const lists = data.checklists.filter((cl) => cl.scope === "outside_floor" && cl.floorId === f.id);
+          return lists.length ? [{ id: f.id, name: f.name, buildingId: f.buildingId, percent: groupPercent(lists, null, data.verifiedOnly) ?? 0 }] : [];
+        }),
         stages: (() => {
           const count = (lists: typeof data.checklists) => {
             const steps = lists.flatMap((cl) => cl.phases.flatMap((ph) => ph.steps)).filter((st) => !st.na);
@@ -198,7 +214,7 @@ export async function getChecklistOverview(projectId: string): Promise<Result<Ch
               ...count(lists),
             };
           };
-          const outsideLists = data.checklists.filter((cl) => cl.scope === "building");
+          const outsideLists = data.checklists.filter((cl) => cl.scope === "building" || cl.scope === "outside_floor");
           const siteLists = data.checklists.filter((cl) => cl.scope === "site");
           return [
             { key: "structure" as const, label: "Structure", ...byFloors("pre_slab") },
@@ -222,11 +238,12 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
     let q = admin.from("project_progressions").select("*").eq("project_id", input.projectId).is("deleted_at", null);
     const sc = scope.data;
     if (sc.kind === "floor") q = q.eq("floor_id", sc.floorId).in("track", ["pre_slab", "post_slab"]);
+    else if (sc.kind === "outside_floor") q = q.eq("floor_id", sc.floorId).eq("track", "external_floor" as never);
     else if (sc.kind === "building") q = q.eq("building_id", sc.buildingId).eq("track", "external" as never);
     else q = q.eq("track", "site" as never);
     // 360 scans for this scope (evidence is locked to the same floor / building / site).
     let scansQ = admin.from("project_tours").select("*").eq("project_id", input.projectId).is("deleted_at", null);
-    if (sc.kind === "floor") scansQ = scansQ.eq("floor_id", sc.floorId);
+    if (sc.kind === "floor" || sc.kind === "outside_floor") scansQ = scansQ.eq("floor_id", sc.floorId);
     else if (sc.kind === "building") scansQ = scansQ.eq("building_id", sc.buildingId).is("floor_id", null);
     else scansQ = scansQ.is("floor_id", null).is("building_id", null);
     // One round trip: permission check, checklists and scans together.
@@ -236,7 +253,7 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
     );
     if (progRows.length === 0) return { ok: true, data: { title: "", percent: 0, lists: [], scans: [], phases: [], nextStepId: null, facade: null } };
     const templateIds = [...new Set(progRows.map((p) => p.template_id))];
-    const [{ data: steps }, { data: tpl }, { data: tplRows }, phasePlanRes, facadeFloorsRes, facadeCellsRes] = await Promise.all([
+    const [{ data: steps }, { data: tpl }, { data: tplRows }, phasePlanRes, facadeFloorsRes, facadeProgsRes] = await Promise.all([
       admin.from("project_progression_steps").select("*").in("progression_id", progRows.map((p) => p.id)),
       admin.from("progression_template_steps").select("*").in("template_id", templateIds),
       admin.from("progression_templates").select("id, name").in("id", templateIds),
@@ -249,19 +266,42 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
         ? admin.from("floors").select("*").eq("building_id", sc.buildingId).is("deleted_at", null).order("sort_order")
         : Promise.resolve({ data: [] as { id: string; name: string; sort_order: number }[] }),
       sc.kind === "building"
-        ? admin.from("facade_cells" as never).select("floor_id, elevation, stage").eq("building_id", sc.buildingId)
-        : Promise.resolve({ data: [] as unknown[], error: null }),
+        ? admin
+            .from("project_progressions")
+            .select("id, floor_id, template_id")
+            .eq("project_id", input.projectId)
+            .eq("building_id", sc.buildingId)
+            .eq("track", "external_floor" as never)
+            .is("deleted_at", null)
+        : Promise.resolve({ data: [] as unknown[] }),
     ]);
-    // Basements have no façade.
+    // Faces of this list's steps (outside per floor, 065).
+    const facesOf = new Map<string, FaceRow[]>();
+    if (sc.kind === "outside_floor" && (steps ?? []).length) {
+      const { data: faceRows } = await admin
+        .from("progression_step_faces" as never)
+        .select("step_id, face, state, done_date")
+        .in("step_id", ((steps ?? []) as { id: string }[]).map((x) => x.id));
+      for (const f of (faceRows ?? []) as FaceRow[]) facesOf.set(f.step_id, [...(facesOf.get(f.step_id) ?? []), f]);
+    }
+    // Whole building: every floor's outside, face by face. Basements have no façade.
     const facadeFloors = ((facadeFloorsRes.data ?? []) as { id: string; name: string; sort_order: number; level_type?: string | null }[])
       .filter((f) => f.level_type !== "basement")
       .reverse();
-    const facadeCells = (((facadeCellsRes as { data: unknown }).data ?? []) as Array<{ floor_id: string; elevation: string; stage: string }>).map((c) => ({
-      floorId: c.floor_id,
-      elevation: c.elevation,
-      stage: c.stage,
-    }));
-    const facadeValue = sc.kind === "building" ? facadePercent(facadeCells, facadeFloors.map((f) => f.id)) : null;
+    const facade =
+      sc.kind === "building"
+        ? await facadeOverview(admin, input.projectId, sc.buildingId, facadeFloors, (facadeProgsRes.data ?? []) as Array<{ id: string; floor_id: string; template_id: string }>)
+        : null;
+    // Before migration 065 the building list's plaster phase still takes its % from the 062 grid.
+    const legacyCells =
+      sc.kind === "building" && !facade
+        ? ((((await admin.from("facade_cells" as never).select("floor_id, elevation, stage").eq("building_id", sc.buildingId)).data ?? []) as Array<{
+            floor_id: string;
+            elevation: string;
+            stage: string;
+          }>).map((c) => ({ floorId: c.floor_id, elevation: c.elevation, stage: c.stage })))
+        : [];
+    const facadeValue = sc.kind === "building" && !facade ? facadePercent(legacyCells, facadeFloors.map((f) => f.id)) : null;
     let facadePhase: { key: string; name: string } | null = null;
     const phasePlans = new Map(
       (((phasePlanRes as { data: unknown }).data ?? []) as Array<{ progression_id: string; phase_number: number; planned_start: string | null; planned_end: string | null }>).map(
@@ -362,6 +402,7 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
           workDate: s.work_date ?? null,
           note: s.note ?? null,
           evidence: s.evidence_tour_id ? (scanById.get(s.evidence_tour_id) ?? null) : null,
+          faces: prog.track === "external_floor" ? stepFaces(facesOf.get(s.id) ?? [], s.status === "completed") : null,
         });
         phases.set(key, phase);
       }
@@ -381,7 +422,17 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
         continue;
       }
       if (applicable.length === 0) continue;
-      ph.percent = (applicable.filter((s) => s.status === "completed").length / applicable.length) * 100;
+      const credit = applicable.reduce(
+        (sum, st) =>
+          sum +
+          stepCredit(
+            { status: st.status, doneDate: null, verified: st.verification === "verified", na: false, faces: st.faces ? faceCredit(facesOf.get(st.id) ?? []) : null },
+            null,
+            false
+          ),
+        0
+      );
+      ph.percent = (credit / applicable.length) * 100;
       if (ph.weight > 0) {
         wSum += ph.weight;
         vSum += ph.weight * ph.percent;
@@ -417,22 +468,73 @@ export async function getChecklist(input: { projectId: string; scope: ChecklistS
         scans,
         phases: ordered.map(({ order: _o, ...p }) => p),
         nextStepId: next?.id ?? null,
-        facade:
-          sc.kind === "building"
-            ? {
-                buildingId: sc.buildingId,
-                phaseKey: gridPhaseKey,
-                phaseName: (facadePhase as { name: string } | null)?.name ?? "External plaster",
-                floors: facadeFloors.map((f) => ({ id: f.id, name: f.name })),
-                cells: Object.fromEntries(facadeCells.map((c) => [`${c.floorId}:${c.elevation}`, c.stage])),
-                percent: facadeValue,
-              }
-            : null,
+        facade,
       },
     };
   } catch (err) {
     return fail("read", err, "Could not load the checklist.");
   }
+}
+
+/** Every floor's outside layers, face by face, for one building (065); null before the migration. */
+async function facadeOverview(
+  admin: ReturnType<typeof createServiceRoleClient>,
+  projectId: string,
+  buildingId: string,
+  floors: { id: string; name: string }[],
+  progs: Array<{ id: string; floor_id: string; template_id: string }>
+): Promise<ChecklistFacade | null> {
+  if (progs.length === 0) return null;
+  const templateIds = [...new Set(progs.map((p) => p.template_id))];
+  const [{ data: stepRows }, { data: tplRows }, { data: faceRows }] = await Promise.all([
+    admin.from("project_progression_steps").select("*").in("progression_id", progs.map((p) => p.id)),
+    admin.from("progression_template_steps").select("*").in("template_id", templateIds),
+    admin.from("progression_step_faces" as never).select("step_id, face, state, done_date").eq("project_id", projectId),
+  ]);
+  const tpl = new Map(
+    ((tplRows ?? []) as unknown as Array<{ id: string; phase_number: number; phase_name: string; phase_weight: number | null; hidden_at: string | null }>).map((t) => [t.id, t])
+  );
+  const facesOf = new Map<string, FaceRow[]>();
+  for (const f of (faceRows ?? []) as FaceRow[]) facesOf.set(f.step_id, [...(facesOf.get(f.step_id) ?? []), f]);
+  const floorOf = new Map(progs.map((p) => [p.id, p.floor_id]));
+  const layers = new Map<number, string>();
+  const cells: ChecklistFacade["cells"] = {};
+  const stepIds: ChecklistFacade["steps"] = {};
+  const parts = new Map<string, { w: number; v: number }>();
+  for (const st of (stepRows ?? []) as unknown as Array<{ id: string; progression_id: string; template_step_id: string; status: string; na: boolean | null; verification_status: string | null }>) {
+    const t = tpl.get(st.template_step_id);
+    const floorId = floorOf.get(st.progression_id);
+    if (!t || t.hidden_at || !floorId) continue;
+    if (!layers.has(t.phase_number)) layers.set(t.phase_number, t.phase_name);
+    const key = `${floorId}:${t.phase_number}`;
+    const rows = facesOf.get(st.id) ?? [];
+    cells[key] = st.na ? { front: "na", rear: "na", left: "na", right: "na" } : stepFaces(rows, st.status === "completed");
+    stepIds[key] = st.id;
+    if (st.na) continue;
+    const credit = stepCredit(
+      { status: st.status as "pending" | "in_progress" | "completed", doneDate: null, verified: st.verification_status === "verified", na: false, faces: faceCredit(rows) },
+      null,
+      false
+    );
+    const w = Number(t.phase_weight ?? 0);
+    const p = parts.get(floorId) ?? { w: 0, v: 0 };
+    p.w += w;
+    p.v += w * credit * 100;
+    parts.set(floorId, p);
+  }
+  const withLists = new Set(progs.map((p) => p.floor_id));
+  return {
+    buildingId,
+    layers: [...layers].sort((a, b) => a[0] - b[0]).map(([number, name]) => ({ number, name })),
+    floors: floors
+      .filter((f) => withLists.has(f.id))
+      .map((f) => {
+        const p = parts.get(f.id);
+        return { id: f.id, name: f.name, percent: p && p.w > 0 ? p.v / p.w : 0 };
+      }),
+    cells,
+    steps: stepIds,
+  };
 }
 
 // ----------------------------------------------------------------- write
@@ -456,7 +558,7 @@ async function stepContext(projectId: string, stepId: string) {
   if (row.progression.floor_id) {
     const { data: f } = await admin.from("floors").select("name, building:buildings(name)").eq("id", row.progression.floor_id).maybeSingle();
     const fl = f as unknown as { name: string; building: { name: string } | null } | null;
-    where = `${fl?.building?.name ?? "Building"} · ${fl?.name ?? "Floor"}`;
+    where = `${fl?.building?.name ?? "Building"} · ${fl?.name ?? "Floor"}${row.progression.track === "external_floor" ? " · Outside" : ""}`;
   } else if (row.progression.building_id) {
     const { data: b } = await admin.from("buildings").select("name").eq("id", row.progression.building_id).maybeSingle();
     where = `${(b as { name?: string } | null)?.name ?? "Building"} · Outside`;
@@ -502,6 +604,27 @@ export async function checklistStepAction(input: unknown): Promise<Result<{ stat
     const { data: changed, error } = await admin.from("project_progression_steps").update(patch as never).eq("id", stepId).in("status", from).select("id");
     if (error) throw error;
     if (!changed?.length) return { ok: true, data: { status: ctx.row.status as ChecklistStep["status"] } };
+
+    // Per-floor outside steps: Done ticks every open face; Undo back to "not started" clears them.
+    if (ctx.row.progression.track === "external_floor") {
+      const faces = createServiceRoleClient().from("progression_step_faces" as never);
+      if (action === "done") {
+        const { data: existing } = await faces.select("face").eq("step_id", stepId);
+        const have = new Set(((existing ?? []) as { face: string }[]).map((f) => f.face));
+        const rows = FACES.filter((f) => !have.has(f)).map((face) => ({
+          step_id: stepId,
+          project_id: projectId,
+          face,
+          state: "done",
+          done_date: today,
+          updated_by: actor.userId,
+          updated_at: now,
+        }));
+        if (rows.length) await faces.insert(rows as never);
+      } else if (action === "undo" && next === "pending") {
+        await faces.delete().eq("step_id", stepId).eq("state", "done");
+      }
+    }
 
     await admin.from("project_progression_logs").insert({
       progression_id: ctx.row.progression.id,
@@ -890,5 +1013,187 @@ export async function setFacadeCell(input: unknown): Promise<Result<{ ok: true }
     return { ok: true, data: { ok: true } };
   } catch (err) {
     return fail("facade", err, "Could not save the façade.");
+  }
+}
+
+// ------------------------------------------------------------------ faces (065)
+
+const faceSchema = z.enum(FACES);
+
+/**
+ * After faces change: a step with every applicable face done is Done; one
+ * with some is In progress; Done with a face cleared goes back to In progress.
+ * Logs the change like Start / Done, so the timeline shows it.
+ */
+async function syncFacedSteps(projectId: string, stepIds: string[], actorId: string) {
+  if (stepIds.length === 0) return { started: 0, done: 0 };
+  const admin = createServiceRoleClient();
+  const [{ data: steps }, { data: faceRows }] = await Promise.all([
+    admin.from("project_progression_steps").select("*").in("id", stepIds),
+    admin.from("progression_step_faces" as never).select("step_id, face, state, done_date").in("step_id", stepIds),
+  ]);
+  const facesOf = new Map<string, FaceRow[]>();
+  for (const f of (faceRows ?? []) as FaceRow[]) facesOf.set(f.step_id, [...(facesOf.get(f.step_id) ?? []), f]);
+  const now = new Date().toISOString();
+  const today = todayInIndia();
+  let started = 0;
+  let done = 0;
+  for (const st of (steps ?? []) as unknown as Array<{ id: string; progression_id: string; status: string; na: boolean | null }>) {
+    if (st.na) continue;
+    const rows = facesOf.get(st.id) ?? [];
+    const { applicable, doneDates } = faceCredit(rows);
+    const count = doneDates.length;
+    let patch: Record<string, unknown> | null = null;
+    let log: "started" | "ended" | "reset" | null = null;
+    if (applicable > 0 && count >= applicable && st.status !== "completed") {
+      patch = { status: "completed", ended_at: now, ended_by: actorId, completed_at: now, completed_by: actorId, work_date: today, ...(st.status === "pending" ? { started_at: now, started_by: actorId } : {}) };
+      log = "ended";
+      done += 1;
+    } else if (count > 0 && count < applicable && st.status === "pending") {
+      patch = { status: "in_progress", started_at: now, started_by: actorId, work_date: today };
+      log = "started";
+      started += 1;
+    } else if (count < applicable && st.status === "completed") {
+      patch = { status: "in_progress", ended_at: null, ended_by: null, completed_at: null, completed_by: null, verification_status: null, verified_by: null, verified_at: null };
+      log = "reset";
+    } else if (count === 0 && st.status === "in_progress" && rows.length === 0) {
+      patch = { status: "pending", started_at: null, started_by: null, work_date: null };
+      log = "reset";
+    }
+    if (!patch || !log) continue;
+    await admin.from("project_progression_steps").update(patch as never).eq("id", st.id);
+    await admin.from("project_progression_logs").insert({ progression_id: st.progression_id, step_id: st.id, action: log, work_date: today, actor_id: actorId, note: null });
+  }
+  return { started, done };
+}
+
+/** Faces need migration 065. */
+const facesMissing = (message?: string) => /progression_step_faces/.test(message ?? "");
+
+const setFaceSchema = z.object({ projectId: uuid, stepId: uuid, face: faceSchema, state: z.enum(["done", "na", "clear"]) }).strict();
+
+/** Tick one face of a per-floor outside step: done, not on this floor (N/A), or clear. */
+export async function setStepFace(input: unknown): Promise<Result<{ status: ChecklistStep["status"] }>> {
+  const parsed = validate(setFaceSchema, input);
+  if (!parsed.success) return { ok: false, error: parsed.error };
+  const d = parsed.data;
+  try {
+    const { actor, role } = await access(d.projectId);
+    if (!canEditProgression(role)) throw new PublicError("You can view progress but not update it.");
+    const ctx = await stepContext(d.projectId, d.stepId);
+    if (!ctx || ctx.row.progression.track !== "external_floor") return { ok: false, error: "Step not found." };
+    if (ctx.row.na) return { ok: false, error: "This step is marked N/A here." };
+    const admin = createServiceRoleClient();
+    const table = admin.from("progression_step_faces" as never);
+    const { error } =
+      d.state === "clear"
+        ? await table.delete().eq("step_id", d.stepId).eq("face", d.face)
+        : await table.upsert(
+            {
+              step_id: d.stepId,
+              project_id: d.projectId,
+              face: d.face,
+              state: d.state,
+              done_date: d.state === "done" ? todayInIndia() : null,
+              updated_by: actor.userId,
+              updated_at: new Date().toISOString(),
+            } as never,
+            { onConflict: "step_id,face" }
+          );
+    if (error) {
+      if (facesMissing(error.message)) throw new PublicError("Faces need database migration 065. Run it in Supabase first.");
+      throw error;
+    }
+    await syncFacedSteps(d.projectId, [d.stepId], actor.userId);
+    const { data: after } = await admin.from("project_progression_steps").select("status").eq("id", d.stepId).maybeSingle();
+    return { ok: true, data: { status: ((after as { status?: string } | null)?.status ?? "pending") as ChecklistStep["status"] } };
+  } catch (err) {
+    return fail("face", err, "Could not save the face.");
+  }
+}
+
+const bulkFacesSchema = z
+  .object({
+    projectId: uuid,
+    buildingId: uuid,
+    layer: z.number().int().min(1).max(50),
+    faces: z.array(faceSchema).min(1).max(4),
+    floorIds: z.array(uuid).min(1).max(300),
+    state: z.enum(["done", "clear"]),
+  })
+  .strict();
+
+/** One layer, chosen faces, many floors at once — a gondola drop. */
+export async function setFacesBulk(input: unknown): Promise<Result<{ floors: number; done: number }>> {
+  const parsed = validate(bulkFacesSchema, input);
+  if (!parsed.success) return { ok: false, error: parsed.error };
+  const d = parsed.data;
+  try {
+    const { actor, role } = await access(d.projectId);
+    if (!canEditProgression(role)) throw new PublicError("You can view progress but not update it.");
+    const admin = createServiceRoleClient();
+    const { data: progs } = await admin
+      .from("project_progressions")
+      .select("id, floor_id, template_id")
+      .eq("project_id", d.projectId)
+      .eq("building_id", d.buildingId)
+      .eq("track", "external_floor" as never)
+      .is("deleted_at", null)
+      .in("floor_id", d.floorIds);
+    const progRows = (progs ?? []) as Array<{ id: string; floor_id: string; template_id: string }>;
+    if (progRows.length === 0) return { ok: false, error: "No outside checklist on those floors." };
+    const [{ data: stepRows }, { data: tplRows }] = await Promise.all([
+      admin.from("project_progression_steps").select("*").in("progression_id", progRows.map((p) => p.id)),
+      admin.from("progression_template_steps").select("*").in("template_id", [...new Set(progRows.map((p) => p.template_id))]),
+    ]);
+    const layerSteps = new Set(
+      ((tplRows ?? []) as unknown as Array<{ id: string; phase_number: number; hidden_at: string | null }>).filter((t) => t.phase_number === d.layer && !t.hidden_at).map((t) => t.id)
+    );
+    const steps = ((stepRows ?? []) as unknown as Array<{ id: string; template_step_id: string; na: boolean | null }>).filter((x) => layerSteps.has(x.template_step_id) && !x.na);
+    if (steps.length === 0) return { ok: false, error: "That layer isn't on those floors." };
+    const ids = steps.map((x) => x.id);
+    const table = admin.from("progression_step_faces" as never);
+    let error: { message?: string } | null = null;
+    if (d.state === "clear") {
+      ({ error } = await table.delete().in("step_id", ids).in("face", d.faces).eq("state", "done"));
+    } else {
+      // Faces marked N/A on a floor stay N/A.
+      const { data: existing, error: readError } = await table.select("step_id, face, state").in("step_id", ids);
+      if (readError) error = readError;
+      const na = new Set(((existing ?? []) as FaceRow[]).filter((f) => f.state === "na").map((f) => `${f.step_id}:${f.face}`));
+      const now = new Date().toISOString();
+      const today = todayInIndia();
+      const rows = ids.flatMap((stepId) =>
+        d.faces
+          .filter((face) => !na.has(`${stepId}:${face}`))
+          .map((face) => ({ step_id: stepId, project_id: d.projectId, face, state: "done", done_date: today, updated_by: actor.userId, updated_at: now }))
+      );
+      if (!error && rows.length) ({ error } = await table.upsert(rows as never, { onConflict: "step_id,face" }));
+    }
+    if (error) {
+      if (facesMissing(error.message)) throw new PublicError("Faces need database migration 065. Run it in Supabase first.");
+      throw error;
+    }
+    const result = await syncFacedSteps(d.projectId, ids, actor.userId);
+    if (d.state === "done") {
+      const [{ data: b }, { data: me }, { data: tplName }] = await Promise.all([
+        admin.from("buildings").select("name").eq("id", d.buildingId).maybeSingle(),
+        admin.from("users").select("full_name").eq("id", actor.userId).maybeSingle(),
+        admin.from("progression_template_steps").select("phase_name").in("id", [...layerSteps]).limit(1).maybeSingle(),
+      ]);
+      const faceNames = d.faces.map((f) => f[0].toUpperCase() + f.slice(1)).join(", ");
+      await notifyProjectTeam({
+        projectId: d.projectId,
+        event: "step_ended",
+        actorId: actor.userId,
+        title: `${(b as { name?: string } | null)?.name ?? "Building"} · Outside: ${(tplName as { phase_name?: string } | null)?.phase_name ?? "work"} done`,
+        message: `${faceNames} on ${steps.length} ${steps.length === 1 ? "floor" : "floors"}, by ${(me?.full_name as string | null) ?? "a team member"}.`,
+        link: `/dashboard/projects/${d.projectId}?tab=progression`,
+        dedupeKey: `faces:${d.buildingId}:${d.layer}:${d.faces.join(",")}:${ids.length}:${todayInIndia()}`,
+      });
+    }
+    return { ok: true, data: { floors: steps.length, done: result.done } };
+  } catch (err) {
+    return fail("facesBulk", err, "Could not save the faces.");
   }
 }

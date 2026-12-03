@@ -297,7 +297,7 @@ async function periodPhotos(projectId: string, from: string, to: string): Promis
     return rows
       .map((r, i) => {
         const prog = r.step?.progression;
-        const where = prog?.floor_id ? (fLabel.get(prog.floor_id) ?? "Floor") : prog?.track === "site" ? "Site works" : `${bName.get(prog?.building_id ?? "") ?? "Building"} · Outside`;
+        const where = prog?.floor_id ? `${fLabel.get(prog.floor_id) ?? "Floor"}${prog.track === "external_floor" ? " · Outside" : ""}` : prog?.track === "site" ? "Site works" : `${bName.get(prog?.building_id ?? "") ?? "Building"} · Outside`;
         return { url: signed?.[i]?.signedUrl ?? "", kind: r.kind, title: r.step?.template_step?.title ?? "Step", where, date: r.created_at.slice(0, 10) };
       })
       .filter((p) => p.url);

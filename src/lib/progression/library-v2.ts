@@ -2,7 +2,7 @@ import { stepKey, type ConstructionMethod } from "@/lib/progression/methods";
 
 /**
  * Progression v2 step library: Inside (per floor: Structure + Finishing),
- * Outside (per building) and Site works (per project), with phase weights.
+ * Outside (whole building + per floor, 065) and Site works (per project), with phase weights.
  *
  * - A list's % = Σ phase% × phase weight (weights of one floor's Inside —
  *   structure + finishing tracks together — add to 100; Outside and Site to 100).
@@ -14,7 +14,7 @@ import { stepKey, type ConstructionMethod } from "@/lib/progression/methods";
  * (scripts/generate-v2-templates.cjs).
  */
 
-export type V2Track = "pre_slab" | "post_slab" | "external" | "site";
+export type V2Track = "pre_slab" | "post_slab" | "external" | "external_floor" | "site";
 
 export type V2Step = { title: string; aliases?: string[]; photo?: boolean };
 export type V2Phase = { name: string; stage: string; weight: number; steps: V2Step[] };
@@ -320,47 +320,30 @@ const HYBRID_FINISHING: V2Phase[] = [
   HANDOVER(2),
 ];
 
-// ------------------------------------------------------------ Outside (per building)
+// ------------------------------------------------------------ Outside (whole building + per floor)
 
-function outside(method: "conventional" | "aluminium"): V2Phase[] {
-  const base: V2Phase =
-    method === "conventional"
-      ? {
-          name: "External plaster",
-          stage: "External plaster",
-          weight: 20,
-          steps: [
-            s("Hacking / bonding coat on RCC"),
-            s("Mesh at RCC–masonry joints"),
-            s("External plaster (two coats, grooves and drip moulds)", ["External wall plaster and façade base preparation"]),
-            s("Plaster curing and line checks"),
-          ],
-        }
-      : {
-          name: "RCC surface preparation",
-          stage: "External base",
-          weight: 15,
-          steps: [
-            s("Fin removal and surface repair on façade"),
-            s("Tie-hole and joint sealing on façade"),
-            s("External texture base on RCC walls (no plaster)", ["External texture base on RCC walls (no plaster)"]),
-          ],
-        };
+/**
+ * Outside, whole building (065): work with no floor — scaffolding, terrace and
+ * roof waterproofing, services, lift. 35% of the building's Outside; the
+ * per-floor list below is the other 65%.
+ */
+function outside(_method: "conventional" | "aluminium"): V2Phase[] {
   return [
     {
-      name: "Scaffolding and preparation",
+      name: "Scaffolding",
       stage: "Preparation",
       weight: 5,
-      steps: [s("External scaffolding / gondola erected and certified", [], true), s("Façade survey: plumb, level and line marking")],
-    },
-    base,
-    {
-      name: "External waterproofing",
-      stage: "Waterproofing",
-      weight: method === "conventional" ? 15 : 20,
       steps: [
-        s("External wall waterproof coating", [], true),
-        s("Window and door perimeter sealing (silicone / PU)", [], true),
+        s("External scaffolding / gondola erected and certified", [], true),
+        s("Façade survey: plumb, level and line marking"),
+        s("Scaffolding removal and touch-ups"),
+      ],
+    },
+    {
+      name: "Terrace and roof waterproofing",
+      stage: "Waterproofing",
+      weight: 10,
+      steps: [
         s("Terrace slope screed / brick bat coba and waterproofing membrane", [], true),
         s("Terrace ponding test (72 hours)", [], true),
         s("Terrace protection screed / china mosaic / tiles", [], true),
@@ -370,26 +353,9 @@ function outside(method: "conventional" | "aluminium"): V2Phase[] {
       ],
     },
     {
-      name: "Façade and elevation",
-      stage: "Façade",
-      weight: 15,
-      steps: [
-        s("Elevation features: fins, louvers, cladding brackets"),
-        s("ACP / stone / glass cladding (if specified)", ["External façade works, including plaster finishes, texture or cladding"]),
-        s("Structural glazing / curtain wall (if specified)"),
-        s("Façade sealant and final inspection", [], true),
-      ],
-    },
-    {
-      name: "External painting",
-      stage: "External paint",
-      weight: 15,
-      steps: [s("External primer"), s("Texture / external putty", ["External texture paint"]), s("External paint coats"), s("Scaffolding removal and touch-ups")],
-    },
-    {
       name: "External services",
       stage: "Services",
-      weight: 15,
+      weight: 10,
       steps: [
         s("Rainwater down-takes and soil / waste stacks"),
         s("Plumbing shafts closed and access doors fitted"),
@@ -402,7 +368,7 @@ function outside(method: "conventional" | "aluminium"): V2Phase[] {
     {
       name: "Lift and common areas",
       stage: "Lift & common",
-      weight: 15,
+      weight: 10,
       steps: [
         s("Lift machine room / headroom ready"),
         s("Lift installation"),
@@ -411,6 +377,23 @@ function outside(method: "conventional" | "aluminium"): V2Phase[] {
         s("Terrace access door, signage and safety railing"),
       ],
     },
+  ];
+}
+
+/**
+ * Outside, per floor (065): one step per layer, ticked face by face
+ * (Front / Rear / Left / Right). A floor's layer % = faces done ÷ faces that
+ * apply; the building's layer % = the average over its floors.
+ */
+function outsideFloor(method: "conventional" | "aluminium"): V2Phase[] {
+  return [
+    method === "conventional"
+      ? { name: "External plaster", stage: "External plaster", weight: 15, steps: [s("External plaster: bonding coat, mesh, two coats and curing")] }
+      : { name: "RCC surface finish", stage: "External base", weight: 15, steps: [s("RCC surface: fin removal, tie-holes and texture base")] },
+    { name: "Waterproofing", stage: "Waterproofing", weight: 10, steps: [s("External waterproof coating and window sealing", [], true)] },
+    { name: "Putty / primer", stage: "External paint", weight: 10, steps: [s("Putty / texture and primer")] },
+    { name: "Painting", stage: "External paint", weight: 15, steps: [s("External paint coats")] },
+    { name: "Façade", stage: "Façade", weight: 15, steps: [s("Façade: grills, glazing and cladding")] },
   ];
 }
 
@@ -674,9 +657,12 @@ export const V2_TEMPLATES: readonly V2Template[] = [
   { key: "post_slab_mivan_v2", method: "mivan", track: "post_slab", name: "Finishing (Mivan)", phases: MIVAN_FINISHING },
   { key: "pre_slab_hybrid_v2", method: "hybrid", track: "pre_slab", name: "Structure (Hybrid)", phases: aluminiumStructure("outer") },
   { key: "post_slab_hybrid_v2", method: "hybrid", track: "post_slab", name: "Finishing (Hybrid)", phases: HYBRID_FINISHING },
-  { key: "external_v2", method: "conventional", track: "external", name: "Outside (conventional)", phases: outside("conventional") },
-  { key: "external_mivan_v2", method: "mivan", track: "external", name: "Outside (Mivan)", phases: outside("aluminium") },
-  { key: "external_hybrid_v2", method: "hybrid", track: "external", name: "Outside (Hybrid)", phases: outside("aluminium") },
+  { key: "external_v2", method: "conventional", track: "external", name: "Outside · whole building (conventional)", phases: outside("conventional") },
+  { key: "external_mivan_v2", method: "mivan", track: "external", name: "Outside · whole building (Mivan)", phases: outside("aluminium") },
+  { key: "external_hybrid_v2", method: "hybrid", track: "external", name: "Outside · whole building (Hybrid)", phases: outside("aluminium") },
+  { key: "external_floor_v2", method: "conventional", track: "external_floor", name: "Outside · per floor (conventional)", phases: outsideFloor("conventional") },
+  { key: "external_floor_mivan_v2", method: "mivan", track: "external_floor", name: "Outside · per floor (Mivan)", phases: outsideFloor("aluminium") },
+  { key: "external_floor_hybrid_v2", method: "hybrid", track: "external_floor", name: "Outside · per floor (Hybrid)", phases: outsideFloor("aluminium") },
   { key: "site_v2", method: "any", track: "site", name: "Site works", phases: SITE_WORKS },
 ];
 

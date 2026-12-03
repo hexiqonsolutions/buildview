@@ -31,7 +31,8 @@ import {
   setChecklistStepNa,
   setChecklistEvidence,
   setPhaseSchedule,
-  setFacadeCell,
+  setStepFace,
+  setFacesBulk,
   type ChecklistFacade,
   updateChecklistStep,
   verifyChecklistStep,
@@ -48,7 +49,7 @@ import { EditStepsDialog } from "@/components/projects/progression/edit-steps-di
 import { EditLevelsDialog } from "@/components/projects/progression/edit-levels-dialog";
 import { LEVEL_TYPE_LABELS } from "@/lib/progression/levels";
 import { cn, formatDate } from "@/lib/utils";
-import { FACADE_ELEVATIONS, FACADE_ELEVATION_LABELS, FACADE_STAGES, facadeCredit, type FacadeElevation } from "@/lib/progression/facade";
+import { FACES, FACE_LABELS, type Face } from "@/lib/progression/faces";
 
 type Tab = "inside" | "outside" | "site";
 type PendingAction = { step: ChecklistStep; action: "start" | "done" };
@@ -75,6 +76,9 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
   const [tab, setTab] = useState<Tab>("inside");
   const [floorId, setFloorId] = useState<string | null>(null);
   const [buildingId, setBuildingId] = useState<string | null>(null);
+  /** Outside: one floor's list, or null for the whole building. */
+  const [outsideFloorId, setOutsideFloorId] = useState<string | null>(null);
+  const [markMany, setMarkMany] = useState(false);
   const [view, setView] = useState<ChecklistView | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -91,9 +95,12 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
 
   const scope: ChecklistScope | null = useMemo(() => {
     if (tab === "site") return { kind: "site" };
-    if (tab === "outside") return buildingId ? { kind: "building", buildingId } : null;
+    if (tab === "outside") {
+      if (outsideFloorId) return { kind: "outside_floor", floorId: outsideFloorId };
+      return buildingId ? { kind: "building", buildingId } : null;
+    }
     return floorId ? { kind: "floor", floorId } : null;
-  }, [tab, floorId, buildingId]);
+  }, [tab, floorId, buildingId, outsideFloorId]);
 
   const loadOverview = useCallback(async () => {
     const r = await getChecklistOverview(projectId);
@@ -106,7 +113,8 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
 
   // Lists already opened, by place: tab switches show them instantly, then refresh quietly.
   const cacheRef = useRef(new Map<string, ChecklistView>());
-  const scopeKey = (sc: ChecklistScope) => (sc.kind === "floor" ? `f:${sc.floorId}` : sc.kind === "building" ? `b:${sc.buildingId}` : "site");
+  const scopeKey = (sc: ChecklistScope) =>
+    sc.kind === "floor" ? `f:${sc.floorId}` : sc.kind === "outside_floor" ? `o:${sc.floorId}` : sc.kind === "building" ? `b:${sc.buildingId}` : "site";
   const currentKey = scope ? scopeKey(scope) : null;
   const currentKeyRef = useRef<string | null>(null);
   currentKeyRef.current = currentKey;
@@ -231,27 +239,19 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
     }
   }
 
-  async function setFacade(floor: string, elevation: FacadeElevation, stage: string) {
-    const facade = view?.facade;
-    if (!facade) return;
-    const cellKey = `${floor}:${elevation}`;
-    const before = facade.cells[cellKey];
-    const patch = (value: string | undefined) =>
-      setView((v) => {
-        if (!v?.facade) return v;
-        const cells = { ...v.facade.cells };
-        if (!value || value === "not_started") delete cells[cellKey];
-        else cells[cellKey] = value;
-        const next = { ...v, facade: { ...v.facade, cells } };
-        if (currentKey) cacheRef.current.set(currentKey, next);
-        return next;
-      });
-    patch(stage);
-    const r = await setFacadeCell({ projectId, buildingId: facade.buildingId, floorId: floor, elevation, stage });
+  /** Tick one face of a per-floor outside step (done / N/A / clear). */
+  async function setFace(step: ChecklistStep, face: Face, state: "done" | "na" | "clear") {
+    if (!step.faces) return;
+    const before = { faces: step.faces, status: step.status };
+    patchStep(step.id, { faces: { ...step.faces, [face]: state === "clear" ? null : state } });
+    const r = await setStepFace({ projectId, stepId: step.id, face, state });
     if (!r.ok) {
-      patch(before);
+      patchStep(step.id, before);
       setToast({ kind: "error", text: r.error });
-    } else void refresh();
+      return;
+    }
+    patchStep(step.id, { status: r.data.status });
+    void refresh();
   }
 
   async function toggleNa(step: ChecklistStep) {
@@ -269,7 +269,13 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
 
   const floor = overview.floors.find((f) => f.id === floorId);
   const building = overview.buildings.find((b) => b.id === buildingId);
-  const placeLabel = tab === "inside" ? (floor?.label ?? "Pick a floor") : tab === "outside" ? `${building?.name ?? "Pick a building"} · Outside` : "Site works";
+  const outsideFloor = overview.outsideFloors.find((f) => f.id === outsideFloorId);
+  const placeLabel =
+    tab === "inside"
+      ? (floor?.label ?? "Pick a floor")
+      : tab === "outside"
+        ? `${building?.name ?? "Pick a building"} · ${outsideFloor ? outsideFloor.name : "Whole building"} · Outside`
+        : "Site works";
   const allSteps = view?.phases.flatMap((p) => p.steps) ?? [];
   const next = allSteps.find((s) => s.id === view?.nextStepId) ?? null;
   const canEdit = overview.canEdit;
@@ -333,8 +339,18 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
       </div>
 
 
-      {tab === "outside" && view?.facade && view.facade.floors.length > 0 ? (
-        <FacadeGrid facade={view.facade} canEdit={canEdit} onSet={(floor, elevation, stage) => void setFacade(floor, elevation, stage)} />
+      {tab === "outside" && outsideFloor ? (
+        <button
+          type="button"
+          onClick={() => setOutsideFloorId(null)}
+          className="flex min-h-11 items-center gap-1 rounded-md px-1 text-sm font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200"
+        >
+          <ChevronRight className="h-4 w-4 rotate-180" aria-hidden /> Whole building and all floors
+        </button>
+      ) : null}
+
+      {tab === "outside" && !outsideFloorId && view?.facade && view.facade.floors.length > 0 ? (
+        <FacadeOverview facade={view.facade} canEdit={canEdit} onOpenFloor={(id) => setOutsideFloorId(id)} onMarkMany={() => setMarkMany(true)} />
       ) : null}
 
       {/* Next up */}
@@ -428,9 +444,6 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
                   <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">{pct(phase.percent)}</span>
                   {isOpen ? <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden /> : <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden />}
                 </button>
-                {view.facade && phase.key === view.facade.phaseKey && view.facade.percent != null ? (
-                  <p className="-mt-1 pb-2 pl-12 pr-4 text-xs text-sky-800 dark:text-sky-300">% comes from the façade grid above.</p>
-                ) : null}
                 <PhasePlanLine
                   phase={phase}
                   canEdit={canEdit}
@@ -460,6 +473,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
                         onUndo={() => runAction(step, "undo")}
                         onNa={() => toggleNa(step)}
                         onPhotos={() => setPhotosFor(step)}
+                        onFace={(face, state) => void setFace(step, face, state)}
                         onChanged={() => void refresh()}
                         onToast={setToast}
                       />
@@ -526,11 +540,36 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
         overview={overview}
         onClose={() => setPicker(false)}
         onPick={(id) => {
-          if (tab === "outside") setBuildingId(id);
-          else setFloorId(id);
+          if (tab === "outside") {
+            const [kind, rest] = [id.slice(0, 2), id.slice(2)];
+            if (kind === "o:") {
+              const f = overview.outsideFloors.find((x) => x.id === rest);
+              if (f) setBuildingId(f.buildingId);
+              setOutsideFloorId(rest);
+            } else {
+              setBuildingId(rest);
+              setOutsideFloorId(null);
+            }
+          } else setFloorId(id);
           setPicker(false);
         }}
       />
+      {view?.facade ? (
+        <MarkManyDialog
+          open={markMany}
+          facade={view.facade}
+          onClose={() => setMarkMany(false)}
+          onSave={async (input) => {
+            const r = await setFacesBulk({ projectId, buildingId: view.facade!.buildingId, ...input });
+            if (!r.ok) return r.error;
+            setMarkMany(false);
+            setToast({ kind: "ok", text: `${input.state === "done" ? "Marked" : "Cleared"} on ${r.data.floors} ${r.data.floors === 1 ? "floor" : "floors"}` });
+            cacheRef.current.clear();
+            void refresh();
+            return null;
+          }}
+        />
+      ) : null}
     </section>
   );
 }
@@ -563,109 +602,266 @@ function scheduleStatusLabel(actual: number | null, planned: number | null): { t
     : { text: `Behind ${Math.round(planned - actual)} pts`, tone: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100" };
 }
 
-/** External plaster by elevation × floor: tap a cell as the scaffold comes down. */
-function FacadeGrid({
+const faceTone = (state: "done" | "na" | null) =>
+  state === "done"
+    ? "bg-[#4d7c0f] text-white"
+    : state === "na"
+      ? "bg-slate-100 text-slate-400 line-through dark:bg-slate-800 dark:text-slate-500"
+      : "bg-white text-slate-500 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:ring-slate-700";
+
+/** Whole building: every floor's outside, one layer at a time, face by face. Tap a floor to tick it. */
+function FacadeOverview({
   facade,
   canEdit,
-  onSet,
+  onOpenFloor,
+  onMarkMany,
 }: {
   facade: ChecklistFacade;
   canEdit: boolean;
-  onSet: (floorId: string, elevation: FacadeElevation, stage: string) => void;
+  onOpenFloor: (floorId: string) => void;
+  onMarkMany: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const counts = { done: 0, total: 0 };
+  const [layer, setLayer] = useState<number>(facade.layers[0]?.number ?? 1);
+  const current = facade.layers.find((l) => l.number === layer) ?? facade.layers[0];
+  let done = 0;
+  let total = 0;
   for (const f of facade.floors) {
-    for (const e of FACADE_ELEVATIONS) {
-      const stage = facade.cells[`${f.id}:${e}`] ?? "not_started";
-      if (stage === "na") continue;
-      counts.total += 1;
-      if (stage === "cured") counts.done += 1;
+    const cell = facade.cells[`${f.id}:${current?.number}`];
+    if (!cell) continue;
+    for (const face of FACES) {
+      if (cell[face] === "na") continue;
+      total += 1;
+      if (cell[face] === "done") done += 1;
     }
   }
-  const tone = (stage: string) => {
-    const c = facadeCredit(stage);
-    if (c == null) return "bg-slate-50 text-slate-400 dark:bg-slate-900 dark:text-slate-500";
-    if (c >= 100) return "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100";
-    if (c >= 80) return "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100";
-    if (c > 0) return "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100";
-    return "bg-white text-slate-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700";
-  };
-  const short: Record<string, string> = { not_started: "—", base_coat: "Base", final_coat: "Final", cured: "Cured", na: "N/A" };
   return (
     <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left">
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium text-slate-900 dark:text-white">{facade.phaseName} · façade</span>
-          <span className="block text-xs text-slate-500">
-            {facade.percent == null
-              ? "By elevation and floor. Nothing marked yet."
-              : `${counts.done} of ${counts.total} panels cured`}
-          </span>
-        </span>
-        <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-900 dark:text-white">
-          {facade.percent == null ? "—" : `${Math.round(facade.percent)}%`}
-        </span>
-        {open ? <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden /> : <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden />}
-      </button>
-      {open ? (
-        <div className="space-y-2 border-t border-slate-100 px-3 pb-3 pt-2 dark:border-slate-800">
-          <p className="px-1 text-xs text-slate-500">
-            {FACADE_STAGES.map((st) => `${st.name} ${st.credit}%`).join(" · ")}. Once any panel is marked, this grid sets the {facade.phaseName.toLowerCase()} %.
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
+        <div>
+          <p className="font-medium text-slate-900 dark:text-white">Façade by floor</p>
+          <p className="text-xs text-slate-500">
+            {current?.name ?? "Layer"}: {done} of {total} faces done. Tap a floor to tick its faces.
           </p>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[300px] border-separate border-spacing-1 text-xs">
-              <thead>
-                <tr className="text-left text-slate-500">
-                  <th scope="col" className="px-1 font-semibold">Floor</th>
-                  {FACADE_ELEVATIONS.map((e) => (
-                    <th key={e} scope="col" className="px-1 font-semibold">
-                      {FACADE_ELEVATION_LABELS[e]}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {facade.floors.map((f) => (
-                  <tr key={f.id}>
-                    <th scope="row" className="max-w-[90px] truncate px-1 text-left font-medium text-slate-700 dark:text-slate-300">
-                      {f.name}
-                    </th>
-                    {FACADE_ELEVATIONS.map((e) => {
-                      const stage = facade.cells[`${f.id}:${e}`] ?? "not_started";
-                      const label = `${FACADE_ELEVATION_LABELS[e]} elevation, ${f.name}`;
-                      return (
-                        <td key={e}>
-                          {canEdit ? (
-                            <select
-                              aria-label={label}
-                              value={stage}
-                              onChange={(ev) => onSet(f.id, e, ev.target.value)}
-                              className={cn("h-10 w-full min-w-[64px] cursor-pointer rounded-md border-0 px-1.5 text-xs font-medium", tone(stage))}
-                            >
-                              {FACADE_STAGES.map((st) => (
-                                <option key={st.key} value={st.key}>
-                                  {st.name}
-                                </option>
-                              ))}
-                              <option value="na">N/A (no wall here)</option>
-                            </select>
-                          ) : (
-                            <span title={label} className={cn("block rounded-md px-1.5 py-2 text-center font-medium", tone(stage))}>
-                              {short[stage] ?? stage}
-                            </span>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </div>
-      ) : null}
+        {canEdit ? (
+          <Button type="button" size="sm" className="h-10 bg-[#4d7c0f] text-white hover:bg-[#3f6a0c]" onClick={onMarkMany}>
+            Mark many floors
+          </Button>
+        ) : null}
+      </div>
+      <div role="tablist" aria-label="Outside layer" className="mt-2 flex gap-1.5 overflow-x-auto px-4 pb-1">
+        {facade.layers.map((l) => (
+          <button
+            key={l.number}
+            type="button"
+            role="tab"
+            aria-selected={l.number === current?.number}
+            onClick={() => setLayer(l.number)}
+            className={cn(
+              "min-h-9 shrink-0 rounded-full border px-3 text-sm font-medium",
+              l.number === current?.number
+                ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900"
+                : "border-slate-200 text-slate-700 dark:border-slate-700 dark:text-slate-300"
+            )}
+          >
+            {l.name}
+          </button>
+        ))}
+      </div>
+      <div className="max-h-[420px] overflow-auto px-3 pb-3">
+        <table className="w-full min-w-[320px] border-separate border-spacing-1 text-xs">
+          <thead className="sticky top-0 bg-white dark:bg-slate-900">
+            <tr className="text-left text-slate-500">
+              <th scope="col" className="px-1 font-semibold">Floor</th>
+              {FACES.map((f) => (
+                <th key={f} scope="col" className="px-1 text-center font-semibold">
+                  {FACE_LABELS[f]}
+                </th>
+              ))}
+              <th scope="col" className="px-1 text-right font-semibold">Floor %</th>
+            </tr>
+          </thead>
+          <tbody>
+            {facade.floors.map((fl) => {
+              const cell = facade.cells[`${fl.id}:${current?.number}`];
+              return (
+                <tr key={fl.id} className="cursor-pointer" onClick={() => onOpenFloor(fl.id)}>
+                  <th scope="row" className="max-w-[110px] truncate px-1 text-left font-medium text-slate-700 dark:text-slate-300">
+                    <button type="button" className="min-h-9 truncate text-left underline-offset-2 hover:underline" onClick={() => onOpenFloor(fl.id)}>
+                      {fl.name}
+                    </button>
+                  </th>
+                  {FACES.map((f) => {
+                    const state = cell ? cell[f] : null;
+                    return (
+                      <td key={f}>
+                        <span
+                          title={`${FACE_LABELS[f]}, ${fl.name}: ${state === "done" ? "done" : state === "na" ? "not on this floor" : "not done"}`}
+                          className={cn("block h-8 rounded-md text-center leading-8 font-medium", faceTone(state))}
+                        >
+                          {state === "done" ? "✓" : state === "na" ? "N/A" : "—"}
+                        </span>
+                      </td>
+                    );
+                  })}
+                  <td className="px-1 text-right tabular-nums text-slate-600 dark:text-slate-300">{Math.round(fl.percent)}%</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
+  );
+}
+
+/** One layer, chosen faces, a range of floors at once (a gondola drop). */
+function MarkManyDialog({
+  open,
+  facade,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  facade: ChecklistFacade;
+  onClose: () => void;
+  onSave: (input: { layer: number; faces: Face[]; floorIds: string[]; state: "done" | "clear" }) => Promise<string | null>;
+}) {
+  // Floors listed bottom first here, so "from" reads lower → higher.
+  const floors = useMemo(() => [...facade.floors].reverse(), [facade.floors]);
+  const [layer, setLayer] = useState<number>(facade.layers[0]?.number ?? 1);
+  const [faces, setFaces] = useState<Set<Face>>(new Set(FACES));
+  const [from, setFrom] = useState<string>("");
+  const [to, setTo] = useState<string>("");
+  const [state, setState] = useState<"done" | "clear">("done");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setFrom((cur) => cur || floors[0]?.id || "");
+    setTo((cur) => cur || floors[floors.length - 1]?.id || "");
+  }, [open, floors]);
+
+  const i = floors.findIndex((f) => f.id === from);
+  const j = floors.findIndex((f) => f.id === to);
+  const picked = i >= 0 && j >= 0 ? floors.slice(Math.min(i, j), Math.max(i, j) + 1) : [];
+  const select = "h-11 w-full rounded-lg border border-input bg-background px-2 text-base";
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Mark many floors</DialogTitle>
+          <DialogDescription>Tick the same faces on a run of floors. Faces marked N/A on a floor stay N/A.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <label className="block space-y-1 text-sm">
+            <span className="font-medium text-slate-700 dark:text-slate-200">Work</span>
+            <select value={layer} onChange={(e) => setLayer(Number(e.target.value))} className={select}>
+              {facade.layers.map((l) => (
+                <option key={l.number} value={l.number}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <fieldset className="space-y-1 text-sm">
+            <legend className="font-medium text-slate-700 dark:text-slate-200">Faces</legend>
+            <div className="grid grid-cols-4 gap-1.5">
+              {FACES.map((f) => {
+                const on = faces.has(f);
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() =>
+                      setFaces((prev) => {
+                        const n = new Set(prev);
+                        if (n.has(f)) n.delete(f);
+                        else n.add(f);
+                        return n;
+                      })
+                    }
+                    className={cn(
+                      "min-h-11 rounded-lg border text-sm font-medium",
+                      on ? "border-[#4d7c0f] bg-[#4d7c0f] text-white" : "border-slate-200 text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                    )}
+                  >
+                    {FACE_LABELS[f]}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1 text-sm">
+              <span className="font-medium text-slate-700 dark:text-slate-200">From floor</span>
+              <select value={from} onChange={(e) => setFrom(e.target.value)} className={select}>
+                {floors.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="font-medium text-slate-700 dark:text-slate-200">To floor</span>
+              <select value={to} onChange={(e) => setTo(e.target.value)} className={select}>
+                {floors.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div role="radiogroup" aria-label="Mark as" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+            {(
+              [
+                ["done", "Done"],
+                ["clear", "Clear (undo)"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={state === key}
+                onClick={() => setState(key)}
+                className={cn(
+                  "min-h-10 rounded-lg text-sm font-medium",
+                  state === key ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white" : "text-slate-600 dark:text-slate-300"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+              {error}
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            className="h-12 w-full bg-[#4d7c0f] text-base text-white hover:bg-[#3f6a0c]"
+            disabled={saving || faces.size === 0 || picked.length === 0}
+            onClick={async () => {
+              setSaving(true);
+              const err = await onSave({ layer, faces: FACES.filter((f) => faces.has(f)), floorIds: picked.map((f) => f.id), state });
+              setSaving(false);
+              setError(err);
+            }}
+          >
+            {saving ? <Loader2 className="animate-spin" aria-hidden /> : null}
+            {state === "done" ? "Mark" : "Clear"} {faces.size} {faces.size === 1 ? "face" : "faces"} on {picked.length} {picked.length === 1 ? "floor" : "floors"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -772,6 +968,7 @@ function StepRow({
   onUndo,
   onNa,
   onPhotos,
+  onFace,
   onChanged,
   onToast,
 }: {
@@ -787,6 +984,7 @@ function StepRow({
   onUndo: () => void;
   onNa: () => void;
   onPhotos: () => void;
+  onFace: (face: Face, state: "done" | "na" | "clear") => void;
   onChanged: () => void;
   onToast: (t: { kind: "ok" | "error"; text: string }) => void;
 }) {
@@ -857,8 +1055,29 @@ function StepRow({
           </DropdownMenu>
         ) : null}
       </div>
+      {step.faces && !step.na ? (
+        <div role="group" aria-label={`Faces for ${step.title}`} className="-mt-1 grid grid-cols-4 gap-1.5 px-4 pb-3 pl-12">
+          {FACES.map((f) => {
+            const state = step.faces?.[f] ?? null;
+            return (
+              <button
+                key={f}
+                type="button"
+                disabled={!canEdit || state === "na"}
+                aria-pressed={state === "done"}
+                onClick={() => onFace(f, state === "done" ? "clear" : "done")}
+                title={state === "na" ? `${FACE_LABELS[f]}: not on this floor` : undefined}
+                className={cn("min-h-10 rounded-lg text-sm font-medium transition-colors disabled:cursor-default", faceTone(state))}
+              >
+                {state === "done" ? <Check className="mr-1 inline h-3.5 w-3.5" aria-hidden /> : null}
+                {FACE_LABELS[f]}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {expanded ? (
-        <StepDetails projectId={projectId} step={step} scans={scans} canEdit={canEdit} canVerify={canVerify} onPhotos={onPhotos} onChanged={onChanged} onToast={onToast} />
+        <StepDetails projectId={projectId} step={step} scans={scans} canEdit={canEdit} canVerify={canVerify} onPhotos={onPhotos} onFace={onFace} onChanged={onChanged} onToast={onToast} />
       ) : null}
     </li>
   );
@@ -871,6 +1090,7 @@ function StepDetails({
   canEdit,
   canVerify,
   onPhotos,
+  onFace,
   onChanged,
   onToast,
 }: {
@@ -880,6 +1100,7 @@ function StepDetails({
   canEdit: boolean;
   canVerify: boolean;
   onPhotos: () => void;
+  onFace: (face: Face, state: "done" | "na" | "clear") => void;
   onChanged: () => void;
   onToast: (t: { kind: "ok" | "error"; text: string }) => void;
 }) {
@@ -918,6 +1139,30 @@ function StepDetails({
   const lbl = "text-xs font-medium uppercase tracking-wide text-slate-500";
   return (
     <div className="space-y-3 bg-slate-50 px-4 pb-4 pt-3 text-sm dark:bg-slate-950/50">
+      {step.faces && canEdit ? (
+        <div className={row}>
+          <span className={lbl}>No wall here</span>
+          <span className="flex flex-wrap gap-1.5">
+            {FACES.map((f) => {
+              const na = step.faces?.[f] === "na";
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={na}
+                  onClick={() => onFace(f, na ? "clear" : "na")}
+                  className={cn(
+                    "min-h-9 rounded-md border px-2.5 text-xs font-medium",
+                    na ? "border-slate-500 bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                  )}
+                >
+                  {FACE_LABELS[f]} {na ? "· N/A" : ""}
+                </button>
+              );
+            })}
+          </span>
+        </div>
+      ) : null}
       <div className={row}>
         <span className={lbl}>Started</span>
         <span className="text-slate-800 dark:text-slate-200">{step.startedAt ? `${formatDate(step.startedAt)}${step.startedBy ? ` · ${step.startedBy}` : ""}` : "—"}</span>
@@ -1191,14 +1436,19 @@ function PlacePicker({
   const [q, setQ] = useState("");
   const items =
     tab === "outside"
-      ? overview.buildings.map((b) => ({ id: b.id, label: b.name, group: "Buildings", percent: b.percent, type: null as string | null }))
+      ? overview.buildings.flatMap((b) => [
+          { id: `b:${b.id}`, label: `${b.name} · Whole building`, group: b.name, percent: b.percent, type: null as string | null },
+          ...overview.outsideFloors
+            .filter((f) => f.buildingId === b.id)
+            .map((f) => ({ id: `o:${f.id}`, label: `${b.name} · ${f.name}`, group: b.name, percent: f.percent, type: null as string | null })),
+        ])
       : overview.floors.map((f) => ({ id: f.id, label: f.label, group: f.buildingName, percent: f.percent, type: f.levelType === "typical" ? null : LEVEL_TYPE_LABELS[f.levelType] }));
   const shown = items.filter((i) => i.label.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[85vh] max-w-md overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tab === "outside" ? "Choose a building" : "Choose a floor"}</DialogTitle>
+          <DialogTitle>{tab === "outside" ? "Choose where (outside)" : "Choose a floor"}</DialogTitle>
         </DialogHeader>
         <label className="relative block">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />

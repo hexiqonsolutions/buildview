@@ -523,7 +523,7 @@ test("v2 library: weights add to 100 per list and Inside sums to 100", () => {
   const byKey = Object.fromEntries(lib2.V2_TEMPLATES.map((t) => [t.key, t.phases.reduce((s, p) => s + p.weight, 0)]));
   for (const m of ["", "_mivan", "_hybrid"]) {
     close(byKey[`pre_slab${m}_v2`] + byKey[`post_slab${m}_v2`], 100, `inside${m}`);
-    close(byKey[`external${m}_v2`], 100, `outside${m}`);
+    close(byKey[`external${m}_v2`] + byKey[`external_floor${m}_v2`], 100, `outside${m}`);
   }
   close(byKey.site_v2, 100, "site");
   const fin = lib2.V2_TEMPLATES.find((t) => t.key === "post_slab_v2");
@@ -724,4 +724,27 @@ test("site summary: no plan and no activity", () => {
   assert.ok(s.watchOut[0].text.startsWith("No site activity"));
   assert.ok(s.nextUp.some((i) => /Plan phase dates/.test(i.text)));
   assert.ok(s.nextUp.some((i) => /first 360° scan/.test(i.text)));
+});
+
+// ---------------------------------------------------------------- outside per floor (065)
+test("outside per floor: faces give partial credit; floors average into the building", () => {
+  const st = (o = {}) => ({ status: "pending", doneDate: null, verified: false, na: false, ...o });
+  const floorList = (id, steps) => ({
+    scope: "outside_floor", floorId: id, buildingId: "B", track: "external_floor", plannedStart: null, plannedEnd: null,
+    phases: [{ number: 1, weight: 15, steps }, { number: 2, weight: 50, steps: [st()] }],
+  });
+  const whole = { scope: "building", floorId: null, buildingId: "B", track: "external", plannedStart: null, plannedEnd: null,
+    phases: [{ number: 1, weight: 35, steps: [st({ status: "completed", doneDate: "2026-12-01" })] }] };
+  // F1 plaster: 2 of 4 faces done → 50%. F2 plaster: 1 face N/A, 3 of 3 done → 100%.
+  const f1 = floorList("F1", [st({ status: "in_progress", faces: { applicable: 4, doneDates: ["2026-12-01", "2026-12-02"] } })]);
+  const f2 = floorList("F2", [st({ status: "in_progress", faces: { applicable: 3, doneDates: ["2026-12-01", "2026-12-01", "2026-12-03"] } })]);
+  // Building = whole 35 × 100 + plaster 15 × avg(50, 100) + layer 2 50 × 0, over 100.
+  close(v2.outsidePercent([whole, f1, f2]), (35 * 100 + 15 * 75) / 100, "building outside");
+  const r = v2.v2ProjectCompletion({ checklists: [whole, f1, f2], floorIds: ["F1", "F2"], buildingIds: ["B"], split: { inside: 70, outside: 20, site: 10 }, date: "2026-12-03" });
+  close(r.parts.outside.actual, 46.25, "outside part");
+  close(r.floors[0].actual, 0, "outside lists don't count as Inside");
+  // History: on Dec 1 F1 had 1 face, F2 had 2 of 3.
+  close(v2.outsidePercent([whole, f1, f2], "2026-12-01"), (35 * 100 + 15 * ((25 + 200 / 3) / 2)) / 100, "as of Dec 1");
+  // Verified-only: partial faces don't count.
+  close(v2.outsidePercent([whole, f1, f2], null, true), 0, "verified only, nothing verified");
 });
