@@ -24,7 +24,7 @@ import {
 } from "@/lib/auth/permissions";
 import { getProjectProgressPercent } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Upload } from "lucide-react";
+import { Columns2, Upload } from "lucide-react";
 import { isPropertyDashboard, isShowcaseDashboard } from "@/lib/portal/dashboard-type";
 
 const EMPTY_DETAIL = {
@@ -116,13 +116,38 @@ export default async function ProjectDetailPage({
         hideProgress={isPortfolioClient}
         canUpdateStatus={canUpdateStatus}
         actions={
-          canManageUploads ? (
-            <Button asChild size="sm" className="bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100">
-              <Link href={`/dashboard/projects/${project.id}/upload`}>
-                <Upload className="mr-1.5 h-4 w-4" />
-                Upload
-              </Link>
-            </Button>
+          !isPortfolioClient || canManageUploads ? (
+            <>
+              {!isPortfolioClient ? (
+                detail.tours.length > 1 ? (
+                  <Button asChild size="sm" className="bg-lime-400 font-semibold text-slate-950 shadow-sm hover:bg-lime-300">
+                    <Link
+                      href={`/dashboard/matterport-comparison?project=${project.id}&scanA=${detail.tours[1].id}&scanB=${detail.tours[0].id}`}
+                      title="Compare the latest scan with the one before it, side by side"
+                    >
+                      <Columns2 className="mr-1.5 h-4 w-4" />
+                      Compare scans
+                    </Link>
+                  </Button>
+                ) : (
+                  <span
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-dashed border-slate-300 px-3 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400"
+                    title="Compare opens once this project has two 360° scans"
+                  >
+                    <Columns2 className="h-4 w-4" aria-hidden />
+                    Compare scans · needs 2 scans
+                  </span>
+                )
+              ) : null}
+              {canManageUploads ? (
+                <Button asChild size="sm" className="bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100">
+                  <Link href={`/dashboard/projects/${project.id}/upload`}>
+                    <Upload className="mr-1.5 h-4 w-4" />
+                    Upload
+                  </Link>
+                </Button>
+              ) : null}
+            </>
           ) : undefined
         }
       />

@@ -347,7 +347,7 @@ export function ProjectToursSection({
             <div className="flex flex-wrap gap-2">
               <ShareTourDialog tourId={selectedTour.id} tourName={selectedTour.name} />
               {!isPortfolio && tours.length > 1 && (
-                <Button variant="outline" size="sm" onClick={() => setComparing(true)}>
+                <Button size="sm" onClick={() => setComparing(true)} className="bg-lime-400 font-semibold text-slate-950 shadow-sm hover:bg-lime-300">
                   <Columns2 className="mr-1.5 h-4 w-4" />
                   Compare scans
                 </Button>
@@ -358,9 +358,8 @@ export function ProjectToursSection({
                     <Link href={`/dashboard/projects/${pid}?tab=timeline`}>Open Timeline</Link>
                   </Button>
                   <Button
-                    variant="default"
+                    variant="outline"
                     size="sm"
-                    className="bg-slate-900 hover:bg-slate-800"
                     onClick={() => {
                       const a = selectedTour.id;
                       const b =
