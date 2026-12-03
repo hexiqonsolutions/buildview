@@ -137,6 +137,8 @@ export type ChecklistFacade = {
   steps: Record<string, string>;
   /** `${floorId}:${layerNumber}` → done (all sides) and its check. */
   info: Record<string, { done: boolean; verification: "verified" | "rejected" | null }>;
+  /** The per-floor outside list(s) these floors use, for Edit steps. */
+  templates: { templateId: string; name: string }[];
 };
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -488,10 +490,11 @@ async function facadeOverview(
 ): Promise<ChecklistFacade | null> {
   if (progs.length === 0) return null;
   const templateIds = [...new Set(progs.map((p) => p.template_id))];
-  const [{ data: stepRows }, { data: tplRows }, { data: faceRows }] = await Promise.all([
+  const [{ data: stepRows }, { data: tplRows }, { data: faceRows }, { data: tplNames }] = await Promise.all([
     admin.from("project_progression_steps").select("*").in("progression_id", progs.map((p) => p.id)),
     admin.from("progression_template_steps").select("*").in("template_id", templateIds),
     admin.from("progression_step_faces" as never).select("step_id, face, state, done_date").eq("project_id", projectId),
+    admin.from("progression_templates").select("id, name").in("id", templateIds),
   ]);
   const tpl = new Map(
     ((tplRows ?? []) as unknown as Array<{ id: string; phase_number: number; phase_name: string; phase_weight: number | null; hidden_at: string | null }>).map((t) => [t.id, t])
@@ -542,6 +545,7 @@ async function facadeOverview(
     cells,
     steps: stepIds,
     info,
+    templates: ((tplNames ?? []) as { id: string; name: string }[]).map((t) => ({ templateId: t.id, name: t.name })),
   };
 }
 

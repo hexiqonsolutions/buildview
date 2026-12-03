@@ -265,6 +265,13 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
     } else void refresh();
   }
 
+  // Edit steps: on the whole-building outside view, the per-floor list too (first when the chart shows).
+  const editLists = useMemo(() => {
+    const own = view?.lists ?? [];
+    const perFloor = tab === "outside" && !outsideFloorId ? (view?.facade?.templates ?? []) : [];
+    return outsideView === "floors" ? [...perFloor, ...own] : [...own, ...perFloor];
+  }, [view, tab, outsideFloorId, outsideView]);
+
   if (!overview) {
     return <div className="h-48 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" aria-label="Loading checklist" />;
   }
@@ -342,7 +349,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
               <button type="button" onClick={() => setEditingLevels(true)} className="min-h-9 rounded-md px-2 text-sm font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200">
                 Edit levels
               </button>
-              {view && view.lists.length > 0 ? (
+              {editLists.length > 0 ? (
                 <button type="button" onClick={() => setEditing(true)} className="min-h-9 rounded-md px-2 text-sm font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200">
                   Edit steps
                 </button>
@@ -550,7 +557,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
       {view ? (
         <EditStepsDialog
           projectId={projectId}
-          lists={view.lists}
+          lists={editLists}
           open={editing}
           onOpenChange={setEditing}
           onSaved={(text) => {
@@ -682,6 +689,7 @@ const WORK_SHORT: Record<string, string> = {
   "Putty / primer": "Putty",
   Painting: "Paint",
   "Façade": "Façade",
+  GP2: "GP2",
 };
 
 /**

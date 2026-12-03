@@ -385,15 +385,20 @@ function outside(_method: "conventional" | "aluminium"): V2Phase[] {
  * (Front / Rear / Left / Right). A floor's layer % = faces done ÷ faces that
  * apply; the building's layer % = the average over its floors.
  */
-function outsideFloor(method: "conventional" | "aluminium"): V2Phase[] {
+function outsideFloor(method: "conventional" | "mivan" | "hybrid"): V2Phase[] {
+  const rcc: V2Phase = { name: "RCC surface finish", stage: "External base", weight: 15, steps: [s("RCC surface: fin removal, tie-holes and texture base")] };
+  const painting = (weight: number): V2Phase => ({ name: "Painting", stage: "External paint", weight, steps: [s("External paint coats")] });
+  const facade: V2Phase = { name: "Façade", stage: "Façade", weight: 15, steps: [s("Façade: grills, glazing and cladding")] };
+  // Mivan walls come off the formwork smooth: no plaster, waterproof coat or putty; GP2 goes on the RCC.
+  if (method === "mivan") return [rcc, { name: "GP2", stage: "External base", weight: 15, steps: [s("GP2 coat")] }, painting(20), facade];
   return [
     method === "conventional"
       ? { name: "External plaster", stage: "External plaster", weight: 15, steps: [s("External plaster: bonding coat, mesh, two coats and curing")] }
-      : { name: "RCC surface finish", stage: "External base", weight: 15, steps: [s("RCC surface: fin removal, tie-holes and texture base")] },
+      : rcc,
     { name: "Waterproofing", stage: "Waterproofing", weight: 10, steps: [s("External waterproof coating and window sealing", [], true)] },
     { name: "Putty / primer", stage: "External paint", weight: 10, steps: [s("Putty / texture and primer")] },
-    { name: "Painting", stage: "External paint", weight: 15, steps: [s("External paint coats")] },
-    { name: "Façade", stage: "Façade", weight: 15, steps: [s("Façade: grills, glazing and cladding")] },
+    painting(15),
+    facade,
   ];
 }
 
@@ -661,8 +666,8 @@ export const V2_TEMPLATES: readonly V2Template[] = [
   { key: "external_mivan_v2", method: "mivan", track: "external", name: "Outside · whole building (Mivan)", phases: outside("aluminium") },
   { key: "external_hybrid_v2", method: "hybrid", track: "external", name: "Outside · whole building (Hybrid)", phases: outside("aluminium") },
   { key: "external_floor_v2", method: "conventional", track: "external_floor", name: "Outside · per floor (conventional)", phases: outsideFloor("conventional") },
-  { key: "external_floor_mivan_v2", method: "mivan", track: "external_floor", name: "Outside · per floor (Mivan)", phases: outsideFloor("aluminium") },
-  { key: "external_floor_hybrid_v2", method: "hybrid", track: "external_floor", name: "Outside · per floor (Hybrid)", phases: outsideFloor("aluminium") },
+  { key: "external_floor_mivan_v2", method: "mivan", track: "external_floor", name: "Outside · per floor (Mivan)", phases: outsideFloor("mivan") },
+  { key: "external_floor_hybrid_v2", method: "hybrid", track: "external_floor", name: "Outside · per floor (Hybrid)", phases: outsideFloor("hybrid") },
   { key: "site_v2", method: "any", track: "site", name: "Site works", phases: SITE_WORKS },
 ];
 
