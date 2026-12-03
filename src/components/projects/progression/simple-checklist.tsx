@@ -187,7 +187,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
     settleTimer.current = setTimeout(() => {
       void loadOverview();
       onChanged?.();
-    }, 2500);
+    }, 300);
   }, [loadOverview, onChanged]);
   useEffect(() => () => {
     if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -281,6 +281,13 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
   const allSteps = view?.phases.flatMap((p) => p.steps) ?? [];
   const next = allSteps.find((s) => s.id === view?.nextStepId) ?? null;
   const canEdit = overview.canEdit;
+  // The big % is the place's whole %, from the same numbers as the tabs and the picker.
+  const headerPercent =
+    tab === "inside"
+      ? (floor?.percent ?? view?.percent ?? 0)
+      : tab === "outside"
+        ? (outsideFloor?.percent ?? building?.percent ?? view?.percent ?? 0)
+        : overview.parts.site;
   /** Outside, whole building, "Floor by floor": the chart replaces the list. */
   const floorChart = tab === "outside" && !outsideFloorId && outsideView === "floors" && Boolean(view?.facade && view.facade.floors.length > 0);
 
@@ -298,7 +305,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
             <span className="truncate font-display text-lg font-semibold text-slate-900 dark:text-white">{placeLabel}</span>
             {tab !== "site" ? <ChevronDown className="h-5 w-5 shrink-0 text-slate-500" aria-hidden /> : null}
           </button>
-          <span className="font-display text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{pct(view?.percent ?? 0)}</span>
+          <span className="font-display text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{pct(headerPercent)}</span>
         </div>
         <div role="tablist" aria-label="Checklist part" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
           {(
@@ -379,7 +386,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
       ) : null}
 
       {floorChart && view?.facade ? (
-        <FloorWorkChart facade={view.facade} canEdit={canEdit} onOpen={(floorId, layer) => setSidesFor({ floorId, layer })} />
+        <FloorWorkChart facade={view.facade} canEdit={canEdit || overview.canVerify} onOpen={(floorId, layer) => setSidesFor({ floorId, layer })} />
       ) : null}
 
       {/* Next up */}
@@ -587,10 +594,13 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
         <SidesDialog
           target={sidesFor}
           facade={view.facade}
+          projectId={projectId}
+          canEdit={canEdit}
+          canVerify={overview.canVerify}
           onClose={() => setSidesFor(null)}
-          onMore={(floorId) => {
-            setSidesFor(null);
-            setOutsideFloorId(floorId);
+          onChanged={() => {
+            cacheRef.current.clear();
+            void refresh();
           }}
           onNa={async (stepId, face, na) => {
             const r = await setStepFace({ projectId, stepId, face, state: na ? "na" : "clear" });
@@ -750,15 +760,21 @@ function FloorWorkChart({ facade, canEdit, onOpen }: { facade: ChecklistFacade; 
 function SidesDialog({
   target,
   facade,
+  projectId,
+  canEdit,
+  canVerify,
   onClose,
-  onMore,
+  onChanged,
   onNa,
   onSave,
 }: {
   target: { floorId: string; layer: number } | null;
   facade: ChecklistFacade;
+  projectId: string;
+  canEdit: boolean;
+  canVerify: boolean;
   onClose: () => void;
-  onMore: (floorId: string) => void;
+  onChanged: () => void;
   onNa: (stepId: string, face: Face, na: boolean) => Promise<string | null>;
   onSave: (input: { layer: number; floorIds: string[]; done: Face[]; notDone: Face[] }) => Promise<string | null>;
 }) {
@@ -773,9 +789,28 @@ function SidesDialog({
   const [showFloors, setShowFloors] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const info = target ? facade.info[key] : undefined;
+  const [check, setCheck] = useState<"verified" | "rejected" | null>(null);
+  const [photos, setPhotos] = useState<StepPhoto[] | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!stepId) return;
+    let cancelled = false;
+    setPhotos(null);
+    getStepPhotos({ projectId, stepId }).then((r) => {
+      if (!cancelled) setPhotos(r.ok ? r.data : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, stepId]);
 
   useEffect(() => {
     if (!target) return;
+    setCheck(info?.verification ?? null);
     setTicked(new Set(FACES.filter((f) => cell?.[f] === "done")));
     setNa(new Set(FACES.filter((f) => cell?.[f] === "na")));
     setFloors(new Set([target.floorId]));
@@ -815,13 +850,13 @@ function SidesDialog({
                   <input
                     type="checkbox"
                     checked={on}
-                    disabled={isNa}
+                    disabled={isNa || !canEdit}
                     onChange={() => setTicked((t) => toggle(t, f))}
                     className="h-6 w-6 shrink-0 accent-[#4d7c0f]"
                   />
                   <span className={cn("text-base text-slate-900 dark:text-white", isNa && "line-through")}>{FACE_LABELS[f]} side</span>
                 </label>
-                {stepId ? (
+                {stepId && canEdit ? (
                   <button
                     type="button"
                     aria-pressed={isNa}
@@ -844,15 +879,112 @@ function SidesDialog({
           })}
         </ul>
 
-        <button
-          type="button"
-          onClick={() => setTicked(allTicked ? new Set() : new Set(open))}
-          className="min-h-10 self-start rounded-md px-1 text-sm font-medium text-[#3f6a0c] underline-offset-2 hover:underline dark:text-lime-300"
-        >
-          {allTicked ? "Untick all" : "Tick all sides"}
-        </button>
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={() => setTicked(allTicked ? new Set() : new Set(open))}
+            className="min-h-10 self-start rounded-md px-1 text-sm font-medium text-[#3f6a0c] underline-offset-2 hover:underline dark:text-lime-300"
+          >
+            {allTicked ? "Untick all" : "Tick all sides"}
+          </button>
+        ) : null}
 
-        {others.length > 0 ? (
+        {stepId ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-100">Photos</span>
+              {canEdit ? (
+                <Button type="button" size="sm" variant="outline" className="h-10" disabled={uploading} onClick={() => fileRef.current?.click()}>
+                  {uploading ? <Loader2 className="animate-spin" aria-hidden /> : <Camera aria-hidden />}
+                  Add photo
+                </Button>
+              ) : null}
+            </div>
+            {photos === null ? (
+              <Loader2 className="h-4 w-4 animate-spin text-slate-400" aria-hidden />
+            ) : photos.length === 0 ? (
+              <p className="text-sm text-slate-500">No photos yet.</p>
+            ) : (
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {photos.map((ph) => (
+                  <a key={ph.id} href={ph.url} target="_blank" rel="noreferrer" className="block shrink-0 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={ph.url} alt={`${floorName} ${workName} photo`} className="h-16 w-16 object-cover" loading="lazy" />
+                  </a>
+                ))}
+              </div>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file || !stepId) return;
+                setUploading(true);
+                setError(null);
+                try {
+                  await uploadStepPhoto(projectId, stepId, "end", file);
+                  const r = await getStepPhotos({ projectId, stepId });
+                  setPhotos(r.ok ? r.data : []);
+                  onChanged();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Photo upload failed.");
+                } finally {
+                  setUploading(false);
+                }
+              }}
+            />
+          </div>
+        ) : null}
+
+        {stepId && info?.done ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+            <span className="flex-1 text-sm">
+              <span className="block font-medium text-slate-800 dark:text-slate-100">Checked by engineer</span>
+              <span
+                className={cn(
+                  "text-sm",
+                  check === "verified" ? "text-emerald-700 dark:text-emerald-400" : check === "rejected" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"
+                )}
+              >
+                {check === "verified" ? "Verified" : check === "rejected" ? "Rejected — needs rework" : "Waiting for check"}
+              </span>
+            </span>
+            {canVerify
+              ? (["verified", "rejected"] as const).map((decision) => (
+                  <Button
+                    key={decision}
+                    type="button"
+                    size="sm"
+                    variant={decision === "verified" ? "default" : "outline"}
+                    disabled={checking || check === decision}
+                    className={cn("h-10", decision === "verified" && "bg-[#4d7c0f] text-white hover:bg-[#3f6a0c]")}
+                    onClick={async () => {
+                      setChecking(true);
+                      setError(null);
+                      const r = await verifyChecklistStep({ projectId, stepId, decision });
+                      setChecking(false);
+                      if (!r.ok) setError(r.error);
+                      else {
+                        setCheck(decision);
+                        onChanged();
+                      }
+                    }}
+                  >
+                    {decision === "verified" ? "Verify" : "Reject"}
+                  </Button>
+                ))
+              : null}
+          </div>
+        ) : null}
+
+        {others.length > 0 && canEdit ? (
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/50">
             <button type="button" aria-expanded={showFloors} onClick={() => setShowFloors((v) => !v)} className="flex min-h-10 w-full items-center justify-between text-left text-sm font-medium text-slate-800 dark:text-slate-100">
               <span>
@@ -891,6 +1023,7 @@ function SidesDialog({
           </p>
         ) : null}
 
+        {canEdit ? (
         <Button
           type="button"
           className="h-12 w-full bg-[#4d7c0f] text-base text-white hover:bg-[#3f6a0c]"
@@ -911,10 +1044,6 @@ function SidesDialog({
           {saving ? <Loader2 className="animate-spin" aria-hidden /> : null}
           Save{floors.size > 1 ? ` for ${floors.size} floors` : ""}
         </Button>
-        {target ? (
-          <button type="button" onClick={() => onMore(target.floorId)} className="min-h-10 text-sm font-medium text-slate-600 underline-offset-2 hover:underline dark:text-slate-300">
-            Photos and notes for {floorName}
-          </button>
         ) : null}
       </DialogContent>
     </Dialog>

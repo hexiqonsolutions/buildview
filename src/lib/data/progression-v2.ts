@@ -132,6 +132,7 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
     stepsByProg.set(s.progression_id, [...(stepsByProg.get(s.progression_id) ?? []), s]);
   }
 
+  const perFloorOutside = new Set(progRows.filter((r) => r.track === "external_floor").map((r) => r.building_id));
   const checklists: V2ProjectData["checklists"] = progRows.map((r) => {
     const phases = new Map<number, V2Checklist["phases"][number]>();
     for (const raw of (stepsByProg.get(r.id) ?? []) as Array<{
@@ -147,7 +148,7 @@ export const loadV2ProjectData = cache(async (projectId: string): Promise<V2Proj
       const t = tplSteps.get(raw.template_step_id);
       if (!t || t.hidden_at) continue;
       const facade =
-        r.track === "external" && r.building_id && FACADE_PHASE_STAGES.includes(t.phase_stage ?? "")
+        r.track === "external" && r.building_id && !perFloorOutside.has(r.building_id) && FACADE_PHASE_STAGES.includes(t.phase_stage ?? "")
           ? (facadeByBuilding.get(r.building_id) ?? null)
           : null;
       const plan = phasePlans.get(`${r.id}:${t.phase_number}`);

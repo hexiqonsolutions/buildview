@@ -135,6 +135,8 @@ export type ChecklistFacade = {
   cells: Record<string, Record<Face, FaceState | null>>;
   /** `${floorId}:${layerNumber}` → step id, for ticking from the grid. */
   steps: Record<string, string>;
+  /** `${floorId}:${layerNumber}` → done (all sides) and its check. */
+  info: Record<string, { done: boolean; verification: "verified" | "rejected" | null }>;
 };
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -500,6 +502,7 @@ async function facadeOverview(
   const layers = new Map<number, string>();
   const cells: ChecklistFacade["cells"] = {};
   const stepIds: ChecklistFacade["steps"] = {};
+  const info: ChecklistFacade["info"] = {};
   const parts = new Map<string, { w: number; v: number }>();
   for (const st of (stepRows ?? []) as unknown as Array<{ id: string; progression_id: string; template_step_id: string; status: string; na: boolean | null; verification_status: string | null }>) {
     const t = tpl.get(st.template_step_id);
@@ -510,6 +513,10 @@ async function facadeOverview(
     const rows = facesOf.get(st.id) ?? [];
     cells[key] = st.na ? { front: "na", rear: "na", left: "na", right: "na" } : stepFaces(rows, st.status === "completed");
     stepIds[key] = st.id;
+    info[key] = {
+      done: st.status === "completed",
+      verification: st.verification_status === "verified" || st.verification_status === "rejected" ? st.verification_status : null,
+    };
     if (st.na) continue;
     const credit = stepCredit(
       { status: st.status as "pending" | "in_progress" | "completed", doneDate: null, verified: st.verification_status === "verified", na: false, faces: faceCredit(rows) },
@@ -534,6 +541,7 @@ async function facadeOverview(
       }),
     cells,
     steps: stepIds,
+    info,
   };
 }
 
