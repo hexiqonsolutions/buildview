@@ -78,7 +78,9 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
   const [buildingId, setBuildingId] = useState<string | null>(null);
   /** Outside: one floor's list, or null for the whole building. */
   const [outsideFloorId, setOutsideFloorId] = useState<string | null>(null);
-  const [markMany, setMarkMany] = useState(false);
+  /** Outside: floor-by-floor chart, or the whole-building list. */
+  const [outsideView, setOutsideView] = useState<"floors" | "building">("floors");
+  const [sidesFor, setSidesFor] = useState<{ floorId: string; layer: number } | null>(null);
   const [view, setView] = useState<ChecklistView | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -274,11 +276,13 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
     tab === "inside"
       ? (floor?.label ?? "Pick a floor")
       : tab === "outside"
-        ? `${building?.name ?? "Pick a building"} · ${outsideFloor ? outsideFloor.name : "Whole building"} · Outside`
+        ? `${building?.name ?? "Pick a building"} · ${outsideFloor ? `${outsideFloor.name} · ` : ""}Outside`
         : "Site works";
   const allSteps = view?.phases.flatMap((p) => p.steps) ?? [];
   const next = allSteps.find((s) => s.id === view?.nextStepId) ?? null;
   const canEdit = overview.canEdit;
+  /** Outside, whole building, "Floor by floor": the chart replaces the list. */
+  const floorChart = tab === "outside" && !outsideFloorId && outsideView === "floors" && Boolean(view?.facade && view.facade.floors.length > 0);
 
   return (
     <section aria-label="Checklist" className="mx-auto max-w-2xl space-y-3">
@@ -345,16 +349,41 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
           onClick={() => setOutsideFloorId(null)}
           className="flex min-h-11 items-center gap-1 rounded-md px-1 text-sm font-medium text-slate-700 underline-offset-2 hover:underline dark:text-slate-200"
         >
-          <ChevronRight className="h-4 w-4 rotate-180" aria-hidden /> Whole building and all floors
+          <ChevronRight className="h-4 w-4 rotate-180" aria-hidden /> Back to all floors
         </button>
       ) : null}
 
       {tab === "outside" && !outsideFloorId && view?.facade && view.facade.floors.length > 0 ? (
-        <FacadeOverview facade={view.facade} canEdit={canEdit} onOpenFloor={(id) => setOutsideFloorId(id)} onMarkMany={() => setMarkMany(true)} />
+        <div role="tablist" aria-label="Outside work" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+          {(
+            [
+              ["floors", "Floor by floor"],
+              ["building", "Whole building"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={outsideView === key}
+              onClick={() => setOutsideView(key)}
+              className={cn(
+                "min-h-11 rounded-lg px-2 text-sm font-medium transition-colors",
+                outsideView === key ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white" : "text-slate-600 dark:text-slate-300"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {floorChart && view?.facade ? (
+        <FloorWorkChart facade={view.facade} canEdit={canEdit} onOpen={(floorId, layer) => setSidesFor({ floorId, layer })} />
       ) : null}
 
       {/* Next up */}
-      {next && canEdit ? (
+      {next && canEdit && !floorChart ? (
         <div className="rounded-2xl border-2 border-[#4d7c0f]/30 bg-[#4d7c0f]/5 p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#3f5d12] dark:text-lime-300">Next up</p>
           <p className="mt-1 text-base font-medium text-slate-900 dark:text-white">{next.title}</p>
@@ -377,7 +406,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
       ) : null}
 
       {/* Filter */}
-      {view && view.phases.length > 0 ? (
+      {view && view.phases.length > 0 && !floorChart ? (
         <div role="radiogroup" aria-label="Show steps" className="flex gap-1.5 overflow-x-auto pb-1">
           {FILTERS.map((f) => (
             <button
@@ -398,7 +427,7 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
       ) : null}
 
       {/* Phases */}
-      {loading && !view ? (
+      {floorChart ? null : loading && !view ? (
         <div className="flex h-32 items-center justify-center text-sm text-slate-500">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> Loading…
         </div>
@@ -555,15 +584,33 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
         }}
       />
       {view?.facade ? (
-        <MarkManyDialog
-          open={markMany}
+        <SidesDialog
+          target={sidesFor}
           facade={view.facade}
-          onClose={() => setMarkMany(false)}
-          onSave={async (input) => {
-            const r = await setFacesBulk({ projectId, buildingId: view.facade!.buildingId, ...input });
+          onClose={() => setSidesFor(null)}
+          onMore={(floorId) => {
+            setSidesFor(null);
+            setOutsideFloorId(floorId);
+          }}
+          onNa={async (stepId, face, na) => {
+            const r = await setStepFace({ projectId, stepId, face, state: na ? "na" : "clear" });
             if (!r.ok) return r.error;
-            setMarkMany(false);
-            setToast({ kind: "ok", text: `${input.state === "done" ? "Marked" : "Cleared"} on ${r.data.floors} ${r.data.floors === 1 ? "floor" : "floors"}` });
+            cacheRef.current.clear();
+            void refresh();
+            return null;
+          }}
+          onSave={async ({ layer, floorIds, done, notDone }) => {
+            const buildingId = view.facade!.buildingId;
+            if (done.length) {
+              const r = await setFacesBulk({ projectId, buildingId, layer, faces: done, floorIds, state: "done" });
+              if (!r.ok) return r.error;
+            }
+            if (notDone.length) {
+              const r = await setFacesBulk({ projectId, buildingId, layer, faces: notDone, floorIds, state: "clear" });
+              if (!r.ok) return r.error;
+            }
+            setSidesFor(null);
+            setToast({ kind: "ok", text: `Saved for ${floorIds.length} ${floorIds.length === 1 ? "floor" : "floors"}` });
             cacheRef.current.clear();
             void refresh();
             return null;
@@ -609,257 +656,261 @@ const faceTone = (state: "done" | "na" | null) =>
       ? "bg-slate-100 text-slate-400 line-through dark:bg-slate-800 dark:text-slate-500"
       : "bg-white text-slate-500 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:ring-slate-700";
 
-/** Whole building: every floor's outside, one layer at a time, face by face. Tap a floor to tick it. */
-function FacadeOverview({
-  facade,
-  canEdit,
-  onOpenFloor,
-  onMarkMany,
-}: {
-  facade: ChecklistFacade;
-  canEdit: boolean;
-  onOpenFloor: (floorId: string) => void;
-  onMarkMany: () => void;
-}) {
-  const [layer, setLayer] = useState<number>(facade.layers[0]?.number ?? 1);
-  const current = facade.layers.find((l) => l.number === layer) ?? facade.layers[0];
-  let done = 0;
-  let total = 0;
-  for (const f of facade.floors) {
-    const cell = facade.cells[`${f.id}:${current?.number}`];
-    if (!cell) continue;
-    for (const face of FACES) {
-      if (cell[face] === "na") continue;
-      total += 1;
-      if (cell[face] === "done") done += 1;
-    }
-  }
+/** Short column names for the per-floor outside work. */
+const WORK_SHORT: Record<string, string> = {
+  "External plaster": "Plaster",
+  "RCC surface finish": "Surface",
+  Waterproofing: "Water­proof",
+  "Putty / primer": "Putty",
+  Painting: "Paint",
+  "Façade": "Façade",
+};
+
+/**
+ * Outside, floor by floor: the progress chart a site keeps on paper.
+ * Floors down, work across; each box shows how many sides are done.
+ */
+function FloorWorkChart({ facade, canEdit, onOpen }: { facade: ChecklistFacade; canEdit: boolean; onOpen: (floorId: string, layer: number) => void }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
-        <div>
-          <p className="font-medium text-slate-900 dark:text-white">Façade by floor</p>
-          <p className="text-xs text-slate-500">
-            {current?.name ?? "Layer"}: {done} of {total} faces done. Tap a floor to tick its faces.
-          </p>
-        </div>
-        {canEdit ? (
-          <Button type="button" size="sm" className="h-10 bg-[#4d7c0f] text-white hover:bg-[#3f6a0c]" onClick={onMarkMany}>
-            Mark many floors
-          </Button>
-        ) : null}
-      </div>
-      <div role="tablist" aria-label="Outside layer" className="mt-2 flex gap-1.5 overflow-x-auto px-4 pb-1">
-        {facade.layers.map((l) => (
-          <button
-            key={l.number}
-            type="button"
-            role="tab"
-            aria-selected={l.number === current?.number}
-            onClick={() => setLayer(l.number)}
-            className={cn(
-              "min-h-9 shrink-0 rounded-full border px-3 text-sm font-medium",
-              l.number === current?.number
-                ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900"
-                : "border-slate-200 text-slate-700 dark:border-slate-700 dark:text-slate-300"
-            )}
-          >
-            {l.name}
-          </button>
-        ))}
-      </div>
-      <div className="max-h-[420px] overflow-auto px-3 pb-3">
-        <table className="w-full min-w-[320px] border-separate border-spacing-1 text-xs">
-          <thead className="sticky top-0 bg-white dark:bg-slate-900">
-            <tr className="text-left text-slate-500">
-              <th scope="col" className="px-1 font-semibold">Floor</th>
-              {FACES.map((f) => (
-                <th key={f} scope="col" className="px-1 text-center font-semibold">
-                  {FACE_LABELS[f]}
+    <div className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+      <p className="px-1 pb-2 text-sm text-slate-600 dark:text-slate-300">{canEdit ? "Tap a box to tick the sides that are finished." : "Sides finished on each floor."}</p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[330px] border-separate border-spacing-1 text-sm">
+          <thead>
+            <tr className="text-xs text-slate-500">
+              <th scope="col" className="px-1 text-left font-semibold">Floor</th>
+              {facade.layers.map((l) => (
+                <th key={l.number} scope="col" className="px-0.5 text-center font-semibold leading-tight">
+                  {WORK_SHORT[l.name] ?? l.name}
                 </th>
               ))}
-              <th scope="col" className="px-1 text-right font-semibold">Floor %</th>
             </tr>
           </thead>
           <tbody>
-            {facade.floors.map((fl) => {
-              const cell = facade.cells[`${fl.id}:${current?.number}`];
-              return (
-                <tr key={fl.id} className="cursor-pointer" onClick={() => onOpenFloor(fl.id)}>
-                  <th scope="row" className="max-w-[110px] truncate px-1 text-left font-medium text-slate-700 dark:text-slate-300">
-                    <button type="button" className="min-h-9 truncate text-left underline-offset-2 hover:underline" onClick={() => onOpenFloor(fl.id)}>
-                      {fl.name}
-                    </button>
-                  </th>
-                  {FACES.map((f) => {
-                    const state = cell ? cell[f] : null;
-                    return (
-                      <td key={f}>
-                        <span
-                          title={`${FACE_LABELS[f]}, ${fl.name}: ${state === "done" ? "done" : state === "na" ? "not on this floor" : "not done"}`}
-                          className={cn("block h-8 rounded-md text-center leading-8 font-medium", faceTone(state))}
-                        >
-                          {state === "done" ? "✓" : state === "na" ? "N/A" : "—"}
+            {facade.floors.map((fl) => (
+              <tr key={fl.id}>
+                <th scope="row" className="max-w-[96px] px-1 text-left align-middle">
+                  <span className="block truncate font-medium text-slate-800 dark:text-slate-100">{fl.name}</span>
+                  <span className="block text-xs font-normal tabular-nums text-slate-500">{Math.round(fl.percent)}%</span>
+                </th>
+                {facade.layers.map((l) => {
+                  const cell = facade.cells[`${fl.id}:${l.number}`];
+                  const open = cell ? FACES.filter((f) => cell[f] !== "na") : [];
+                  const done = cell ? FACES.filter((f) => cell[f] === "done").length : 0;
+                  const state = !cell ? "none" : open.length === 0 ? "na" : done >= open.length ? "done" : done > 0 ? "part" : "todo";
+                  const label = `${fl.name}, ${l.name}: ${state === "na" ? "not needed" : `${done} of ${open.length} sides done`}`;
+                  const box = cn(
+                    "flex h-12 w-full min-w-[52px] items-center justify-center rounded-lg text-sm font-semibold tabular-nums",
+                    state === "done" && "bg-[#4d7c0f] text-white",
+                    state === "part" && "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300 dark:bg-amber-900/40 dark:text-amber-100 dark:ring-amber-700",
+                    state === "todo" && "bg-white text-slate-400 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-500 dark:ring-slate-700",
+                    (state === "na" || state === "none") && "bg-slate-100 text-xs text-slate-400 dark:bg-slate-800 dark:text-slate-500"
+                  );
+                  const text = state === "done" ? <Check className="h-5 w-5" aria-hidden /> : state === "part" ? `${done}/${open.length}` : state === "na" ? "N/A" : "";
+                  return (
+                    <td key={l.number}>
+                      {canEdit && cell ? (
+                        <button type="button" aria-label={label} title={label} onClick={() => onOpen(fl.id, l.number)} className={cn(box, "transition-transform active:scale-95")}>
+                          {text}
+                        </button>
+                      ) : (
+                        <span aria-label={label} title={label} className={box}>
+                          {text}
                         </span>
-                      </td>
-                    );
-                  })}
-                  <td className="px-1 text-right tabular-nums text-slate-600 dark:text-slate-300">{Math.round(fl.percent)}%</td>
-                </tr>
-              );
-            })}
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-2 text-xs text-slate-500">
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-3 w-3 rounded bg-[#4d7c0f]" aria-hidden /> All sides done
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-3 w-3 rounded bg-amber-200 dark:bg-amber-700" aria-hidden /> Some sides done
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-3 w-3 rounded ring-1 ring-inset ring-slate-300" aria-hidden /> Not started
+        </span>
+      </p>
     </div>
   );
 }
 
-/** One layer, chosen faces, a range of floors at once (a gondola drop). */
-function MarkManyDialog({
-  open,
+/** One floor, one work: tick the sides done; optionally the same on other floors. */
+function SidesDialog({
+  target,
   facade,
   onClose,
+  onMore,
+  onNa,
   onSave,
 }: {
-  open: boolean;
+  target: { floorId: string; layer: number } | null;
   facade: ChecklistFacade;
   onClose: () => void;
-  onSave: (input: { layer: number; faces: Face[]; floorIds: string[]; state: "done" | "clear" }) => Promise<string | null>;
+  onMore: (floorId: string) => void;
+  onNa: (stepId: string, face: Face, na: boolean) => Promise<string | null>;
+  onSave: (input: { layer: number; floorIds: string[]; done: Face[]; notDone: Face[] }) => Promise<string | null>;
 }) {
-  // Floors listed bottom first here, so "from" reads lower → higher.
-  const floors = useMemo(() => [...facade.floors].reverse(), [facade.floors]);
-  const [layer, setLayer] = useState<number>(facade.layers[0]?.number ?? 1);
-  const [faces, setFaces] = useState<Set<Face>>(new Set(FACES));
-  const [from, setFrom] = useState<string>("");
-  const [to, setTo] = useState<string>("");
-  const [state, setState] = useState<"done" | "clear">("done");
+  const key = target ? `${target.floorId}:${target.layer}` : "";
+  const cell = target ? facade.cells[key] : undefined;
+  const stepId = target ? facade.steps[key] : undefined;
+  const floorName = facade.floors.find((f) => f.id === target?.floorId)?.name ?? "Floor";
+  const workName = facade.layers.find((l) => l.number === target?.layer)?.name ?? "Work";
+  const [ticked, setTicked] = useState<Set<Face>>(new Set());
+  const [na, setNa] = useState<Set<Face>>(new Set());
+  const [floors, setFloors] = useState<Set<string>>(new Set());
+  const [showFloors, setShowFloors] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!target) return;
+    setTicked(new Set(FACES.filter((f) => cell?.[f] === "done")));
+    setNa(new Set(FACES.filter((f) => cell?.[f] === "na")));
+    setFloors(new Set([target.floorId]));
+    setShowFloors(false);
     setError(null);
-    setFrom((cur) => cur || floors[0]?.id || "");
-    setTo((cur) => cur || floors[floors.length - 1]?.id || "");
-  }, [open, floors]);
+    // Only when a new box is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 
-  const i = floors.findIndex((f) => f.id === from);
-  const j = floors.findIndex((f) => f.id === to);
-  const picked = i >= 0 && j >= 0 ? floors.slice(Math.min(i, j), Math.max(i, j) + 1) : [];
-  const select = "h-11 w-full rounded-lg border border-input bg-background px-2 text-base";
+  const open = FACES.filter((f) => !na.has(f));
+  const allTicked = open.length > 0 && open.every((f) => ticked.has(f));
+  const others = facade.floors.filter((f) => f.id !== target?.floorId);
+  const toggle = <T,>(set: Set<T>, v: T) => {
+    const n = new Set(set);
+    if (n.has(v)) n.delete(v);
+    else n.add(v);
+    return n;
+  };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={Boolean(target)} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Mark many floors</DialogTitle>
-          <DialogDescription>Tick the same faces on a run of floors. Faces marked N/A on a floor stay N/A.</DialogDescription>
+          <DialogTitle>
+            {floorName} · {workName}
+          </DialogTitle>
+          <DialogDescription>Tick the sides that are finished.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium text-slate-700 dark:text-slate-200">Work</span>
-            <select value={layer} onChange={(e) => setLayer(Number(e.target.value))} className={select}>
-              {facade.layers.map((l) => (
-                <option key={l.number} value={l.number}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="space-y-1 text-sm">
-            <legend className="font-medium text-slate-700 dark:text-slate-200">Faces</legend>
-            <div className="grid grid-cols-4 gap-1.5">
-              {FACES.map((f) => {
-                const on = faces.has(f);
-                return (
+
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+          {FACES.map((f) => {
+            const isNa = na.has(f);
+            const on = ticked.has(f) && !isNa;
+            return (
+              <li key={f} className="flex items-center gap-2 pr-2">
+                <label className={cn("flex min-h-14 flex-1 cursor-pointer items-center gap-3 px-3", isNa && "cursor-default opacity-50")}>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={isNa}
+                    onChange={() => setTicked((t) => toggle(t, f))}
+                    className="h-6 w-6 shrink-0 accent-[#4d7c0f]"
+                  />
+                  <span className={cn("text-base text-slate-900 dark:text-white", isNa && "line-through")}>{FACE_LABELS[f]} side</span>
+                </label>
+                {stepId ? (
                   <button
-                    key={f}
                     type="button"
-                    aria-pressed={on}
-                    onClick={() =>
-                      setFaces((prev) => {
-                        const n = new Set(prev);
-                        if (n.has(f)) n.delete(f);
-                        else n.add(f);
-                        return n;
-                      })
-                    }
-                    className={cn(
-                      "min-h-11 rounded-lg border text-sm font-medium",
-                      on ? "border-[#4d7c0f] bg-[#4d7c0f] text-white" : "border-slate-200 text-slate-700 dark:border-slate-700 dark:text-slate-300"
-                    )}
+                    aria-pressed={isNa}
+                    onClick={async () => {
+                      const next = !isNa;
+                      setNa((s) => toggle(s, f));
+                      const err = await onNa(stepId, f, next);
+                      if (err) {
+                        setNa((s) => toggle(s, f));
+                        setError(err);
+                      }
+                    }}
+                    className="min-h-9 shrink-0 rounded-md px-2 text-xs font-medium text-slate-500 underline-offset-2 hover:underline"
                   >
-                    {FACE_LABELS[f]}
+                    {isNa ? "Has a wall" : "No wall here"}
                   </button>
-                );
-              })}
-            </div>
-          </fieldset>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1 text-sm">
-              <span className="font-medium text-slate-700 dark:text-slate-200">From floor</span>
-              <select value={from} onChange={(e) => setFrom(e.target.value)} className={select}>
-                {floors.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1 text-sm">
-              <span className="font-medium text-slate-700 dark:text-slate-200">To floor</span>
-              <select value={to} onChange={(e) => setTo(e.target.value)} className={select}>
-                {floors.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+
+        <button
+          type="button"
+          onClick={() => setTicked(allTicked ? new Set() : new Set(open))}
+          className="min-h-10 self-start rounded-md px-1 text-sm font-medium text-[#3f6a0c] underline-offset-2 hover:underline dark:text-lime-300"
+        >
+          {allTicked ? "Untick all" : "Tick all sides"}
+        </button>
+
+        {others.length > 0 ? (
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/50">
+            <button type="button" aria-expanded={showFloors} onClick={() => setShowFloors((v) => !v)} className="flex min-h-10 w-full items-center justify-between text-left text-sm font-medium text-slate-800 dark:text-slate-100">
+              <span>
+                Same on other floors?
+                {floors.size > 1 ? <span className="ml-1 text-slate-500">({floors.size - 1} added)</span> : null}
+              </span>
+              {showFloors ? <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden /> : <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden />}
+            </button>
+            {showFloors ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {others.map((f) => {
+                  const on = floors.has(f.id);
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setFloors((s) => toggle(s, f.id))}
+                      className={cn(
+                        "min-h-10 rounded-lg border px-3 text-sm font-medium",
+                        on ? "border-[#4d7c0f] bg-[#4d7c0f] text-white" : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      )}
+                    >
+                      {f.name}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
-          <div role="radiogroup" aria-label="Mark as" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-            {(
-              [
-                ["done", "Done"],
-                ["clear", "Clear (undo)"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="radio"
-                aria-checked={state === key}
-                onClick={() => setState(key)}
-                className={cn(
-                  "min-h-10 rounded-lg text-sm font-medium",
-                  state === key ? "bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white" : "text-slate-600 dark:text-slate-300"
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {error ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-              {error}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            className="h-12 w-full bg-[#4d7c0f] text-base text-white hover:bg-[#3f6a0c]"
-            disabled={saving || faces.size === 0 || picked.length === 0}
-            onClick={async () => {
-              setSaving(true);
-              const err = await onSave({ layer, faces: FACES.filter((f) => faces.has(f)), floorIds: picked.map((f) => f.id), state });
-              setSaving(false);
-              setError(err);
-            }}
-          >
-            {saving ? <Loader2 className="animate-spin" aria-hidden /> : null}
-            {state === "done" ? "Mark" : "Clear"} {faces.size} {faces.size === 1 ? "face" : "faces"} on {picked.length} {picked.length === 1 ? "floor" : "floors"}
-          </Button>
-        </div>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            {error}
+          </p>
+        ) : null}
+
+        <Button
+          type="button"
+          className="h-12 w-full bg-[#4d7c0f] text-base text-white hover:bg-[#3f6a0c]"
+          disabled={saving || !target}
+          onClick={async () => {
+            if (!target) return;
+            setSaving(true);
+            const err = await onSave({
+              layer: target.layer,
+              floorIds: [...floors],
+              done: open.filter((f) => ticked.has(f)),
+              notDone: open.filter((f) => !ticked.has(f)),
+            });
+            setSaving(false);
+            setError(err);
+          }}
+        >
+          {saving ? <Loader2 className="animate-spin" aria-hidden /> : null}
+          Save{floors.size > 1 ? ` for ${floors.size} floors` : ""}
+        </Button>
+        {target ? (
+          <button type="button" onClick={() => onMore(target.floorId)} className="min-h-10 text-sm font-medium text-slate-600 underline-offset-2 hover:underline dark:text-slate-300">
+            Photos and notes for {floorName}
+          </button>
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -1026,7 +1077,7 @@ function StepRow({
             </span>
           ) : null}
         </button>
-        {canEdit && !step.na && step.status !== "completed" ? (
+        {canEdit && !step.na && step.status !== "completed" && !step.faces ? (
           <Button
             type="button"
             size="sm"
@@ -1436,19 +1487,14 @@ function PlacePicker({
   const [q, setQ] = useState("");
   const items =
     tab === "outside"
-      ? overview.buildings.flatMap((b) => [
-          { id: `b:${b.id}`, label: `${b.name} · Whole building`, group: b.name, percent: b.percent, type: null as string | null },
-          ...overview.outsideFloors
-            .filter((f) => f.buildingId === b.id)
-            .map((f) => ({ id: `o:${f.id}`, label: `${b.name} · ${f.name}`, group: b.name, percent: f.percent, type: null as string | null })),
-        ])
+      ? overview.buildings.map((b) => ({ id: `b:${b.id}`, label: b.name, group: "Buildings", percent: b.percent, type: null as string | null }))
       : overview.floors.map((f) => ({ id: f.id, label: f.label, group: f.buildingName, percent: f.percent, type: f.levelType === "typical" ? null : LEVEL_TYPE_LABELS[f.levelType] }));
   const shown = items.filter((i) => i.label.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[85vh] max-w-md overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tab === "outside" ? "Choose where (outside)" : "Choose a floor"}</DialogTitle>
+          <DialogTitle>{tab === "outside" ? "Choose a building" : "Choose a floor"}</DialogTitle>
         </DialogHeader>
         <label className="relative block">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
