@@ -13,6 +13,7 @@ import {
   Activity,
   Settings,
   BarChart3,
+  Megaphone,
   UserCog,
   ContactRound,
 } from "lucide-react";
@@ -66,6 +67,7 @@ const navSections: Array<{
         lensLabel: { property: "Buyer leads" },
       },
       { href: "/admin/analytics", label: "Analytics", icon: BarChart3, resource: "analytics" },
+      { href: "/admin/sponsors", label: "Advertisements", icon: Megaphone, resource: "settings" },
       { href: "/admin/storage", label: "Storage Manager", icon: HardDrive, resource: "storage" },
       { href: "/admin/activity", label: "Activity Logs", icon: Activity, resource: "activity" },
       { href: "/admin/settings", label: "Settings", icon: Settings, resource: "settings" },

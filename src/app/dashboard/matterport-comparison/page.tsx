@@ -7,6 +7,8 @@ import { getPortalWorkspaceBootstrap } from "@/lib/data/workspace";
 import { CompareProgressHub } from "@/components/compare/compare-progress-hub";
 import { IntelPage } from "@/components/intel/pages/intel-page";
 import { isShowcaseDashboard } from "@/lib/portal/dashboard-type";
+import { getPartnerAd } from "@/lib/sponsors/server";
+import { PartnerSpot } from "@/components/sponsors/partner-spot";
 
 export default async function MatterportComparisonPage() {
   const bootstrap = await getPortalWorkspaceBootstrap();
@@ -14,10 +16,11 @@ export default async function MatterportComparisonPage() {
     redirect("/dashboard");
   }
 
-  const [initialData, user, initialSaved] = await Promise.all([
+  const [initialData, user, initialSaved, partner] = await Promise.all([
     getComparisonProjectsData(),
     getCurrentUser(),
     listSavedComparisons(),
+    getPartnerAd("compare", { clientId: bootstrap.clientId }),
   ]);
   const isAdmin = user?.role === "super_admin";
 
@@ -28,6 +31,7 @@ export default async function MatterportComparisonPage() {
       icon={Columns2}
       eyebrow="Virtual Tours"
     >
+      {partner ? <PartnerSpot ad={partner} variant="band" className="mb-4" /> : null}
       <Suspense
         fallback={
           <div className="intel-card flex justify-center py-20">
@@ -39,6 +43,7 @@ export default async function MatterportComparisonPage() {
           initialData={initialData}
           initialSaved={initialSaved}
           isAdmin={isAdmin}
+          partner={partner}
         />
       </Suspense>
     </IntelPage>

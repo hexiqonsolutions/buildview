@@ -3,6 +3,8 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useMemo, type ReactNode } from "react";
+import { PartnerSpot } from "@/components/sponsors/partner-spot";
+import type { PartnerAd } from "@/lib/sponsors/types";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -169,6 +171,8 @@ interface ProjectDetailTabsProps {
   property?: BuyerProperty | null;
   /** Admin only: "Property details" editor for portfolio projects. */
   propertyTab?: ReactNode;
+  /** Tier 3 partner line under the reports list (client portal only). */
+  reportsPartner?: PartnerAd | null;
 }
 
 export function ProjectDetailTabs({
@@ -196,6 +200,7 @@ export function ProjectDetailTabs({
   showComments = false,
   propertyTab,
   property = null,
+  reportsPartner = null,
 }: ProjectDetailTabsProps) {
   const portal = useOptionalPortalWorkspace();
   const isPortfolioIntel = variant === "intel" && isShowcaseDashboard(portal?.dashboardType);
@@ -439,6 +444,7 @@ export function ProjectDetailTabs({
               uploadLabel="Upload Report"
             />
             <ProjectReportsSection reports={reports} />
+            {reportsPartner ? <PartnerSpot ad={reportsPartner} variant="line" /> : null}
           </section>
         ) : null}
         <section>

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getActiveActor } from "@/lib/auth/project-access";
 import { isBuildViewStaffRole } from "@/lib/auth/roles";
 import { getProgressReport } from "@/lib/data/progress-report";
+import { getPartnerAd } from "@/lib/sponsors/server";
 import { todayInIndia } from "@/lib/progression/checklist-completion";
 import { ProgressReportView } from "@/components/projects/progression/report/progress-report-view";
 import { ReportPrintToolbar } from "@/components/projects/progression/report/report-print-toolbar";
@@ -94,7 +95,7 @@ export default async function ProgressReportPage({
       <ReportPrintToolbar backHref={`${base}/${projectId}?tab=progression`} />
       <div className="mt-4 px-0 sm:mt-6 sm:px-4">
         <div className="report-paper-shadow mx-auto max-w-[210mm] shadow-sm">
-          <ProgressReportView report={result.report} />
+          <ProgressReportView report={result.report} partner={await getPartnerAd("pdf_footer", { projectId })} />
         </div>
       </div>
     </div>

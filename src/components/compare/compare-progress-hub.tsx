@@ -57,17 +57,21 @@ import type { WorkspaceScope } from "@/lib/admin/workspace";
 import { formatDate } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { formatTourScanLabel } from "@/lib/comparison/metadata";
+import type { PartnerAd } from "@/lib/sponsors/types";
 
 interface CompareProgressHubProps {
   initialData: ComparisonProjectsData;
   initialSaved?: SavedComparison[];
   isAdmin?: boolean;
+  /** Tier 1 partner, shown in the detailed report header. */
+  partner?: PartnerAd | null;
 }
 
 export function CompareProgressHub({
   initialData,
   initialSaved = [],
   isAdmin = false,
+  partner = null,
 }: CompareProgressHubProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -1094,6 +1098,7 @@ export function CompareProgressHub({
         snapshot={displaySnapshot}
         open={reportOpen}
         onOpenChange={setReportOpen}
+        partner={partner}
       />
 
       <Dialog open={saveOpen} onOpenChange={setSaveOpen}>

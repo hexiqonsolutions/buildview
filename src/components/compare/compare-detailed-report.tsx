@@ -13,6 +13,8 @@ import {
 import { formatDate, formatStatus } from "@/lib/utils";
 import type { ComparisonSnapshot } from "@/lib/comparison/types";
 import { buildTimelineNodes, isBlankComparisonSnapshot } from "@/lib/comparison/analytics";
+import { PartnerSpot } from "@/components/sponsors/partner-spot";
+import type { PartnerAd } from "@/lib/sponsors/types";
 
 function escapeHtml(value: string): string {
   return value
@@ -82,10 +84,12 @@ export function CompareDetailedReportDialog({
   snapshot,
   open,
   onOpenChange,
+  partner = null,
 }: {
   snapshot: ComparisonSnapshot;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  partner?: PartnerAd | null;
 }) {
   const printRef = useRef<HTMLDivElement>(null);
   const blank = isBlankComparisonSnapshot(snapshot);
@@ -131,6 +135,7 @@ export function CompareDetailedReportDialog({
                 {snapshot.project.name}
                 {snapshot.project.client_name ? ` · ${snapshot.project.client_name}` : ""}
               </p>
+              {partner ? <PartnerSpot ad={partner} variant="footer" className="mt-1.5 text-[11px] text-slate-500" /> : null}
             </div>
             <div className="flex gap-2">
               <Button

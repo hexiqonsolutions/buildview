@@ -12,6 +12,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { FaqSection } from "@/components/marketing/faq-section";
+import { PublicPartnerLine } from "@/components/sponsors/client-partner";
 import { HeroCaptureVideo } from "@/components/marketing/hero-capture-video";
 import { HomeLiveWalkthrough } from "@/components/marketing/home-live-walkthrough";
 import { HowItWorksJourney } from "@/components/marketing/how-it-works-journey";
@@ -340,7 +341,10 @@ export default function HomePage() {
         </Section>
       ) : null}
 
-      {/* SECTION 10: FAQ */}
+      {/* SECTION 10: FAQ (one featured partner line above it, when booked) */}
+      <div className="site-container">
+        <PublicPartnerLine className="mt-10" />
+      </div>
       {visibleFaqs.length > 0 ? (
         <Section>
           <SectionHeader

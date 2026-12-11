@@ -23,6 +23,7 @@ import {
   canViewProgression,
 } from "@/lib/auth/permissions";
 import { getProjectProgressPercent } from "@/lib/utils";
+import { getPartnerAd } from "@/lib/sponsors/server";
 import { Button } from "@/components/ui/button";
 import { Columns2, Upload } from "lucide-react";
 import { isPropertyDashboard, isShowcaseDashboard } from "@/lib/portal/dashboard-type";
@@ -63,7 +64,7 @@ export default async function ProjectDetailPage({
   const allowProgression =
     !isPortfolioClient && userEarly ? canViewProgression(userEarly.role) : false;
 
-  const [detail, invoices, spatialHierarchy, team, media, progression, propertyView, progressionTimeline] =
+  const [detail, invoices, spatialHierarchy, team, media, progression, propertyView, progressionTimeline, reportsPartner] =
     await Promise.all([
       getProjectDetail(id).catch(() => EMPTY_DETAIL),
       getProjectInvoices(id).catch(() => []),
@@ -75,6 +76,7 @@ export default async function ProjectDetailPage({
         : Promise.resolve(null),
       isPropertyDashboard(client?.dashboard_type) ? getProjectBuyerProperty(id) : Promise.resolve(null),
       allowProgression ? getProgressionTimeline(id) : Promise.resolve([]),
+      isPortfolioClient ? Promise.resolve(null) : getPartnerAd("reports_tab", { clientId: client?.id ?? project.client_id }),
     ]);
   const property = propertyView && hasPropertyContent(propertyView) ? propertyView : null;
 
@@ -177,6 +179,7 @@ export default async function ProjectDetailPage({
           currentUserId={user?.id}
           showComments={showComments}
           property={property}
+          reportsPartner={reportsPartner}
         />
       </div>
     </div>

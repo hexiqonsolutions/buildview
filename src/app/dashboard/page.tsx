@@ -10,6 +10,8 @@ import { isBuildViewStaffRole } from "@/lib/auth/roles";
 import { isPropertyDashboard, isShowcaseDashboard } from "@/lib/portal/dashboard-type";
 import { getPropertyDashboardData } from "@/lib/portal/property-dashboard-data";
 import { PropertyShowcaseShell } from "@/components/intel/dashboard/property-showcase-shell";
+import { getPartnerAd } from "@/lib/sponsors/server";
+import { PartnerSpot } from "@/components/sponsors/partner-spot";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,7 @@ export default async function DashboardPage({
   const isPortfolio = isShowcaseDashboard(bootstrap.dashboardType);
   const isProperty = isPropertyDashboard(bootstrap.dashboardType);
 
-  const [user, data, portfolioData, propertyData] = await Promise.all([
+  const [user, data, portfolioData, propertyData, partner] = await Promise.all([
     getCurrentUser(),
     isPortfolio ? Promise.resolve(null) : getPortalScopedDashboardData(scope),
     isPortfolio && !isProperty ? getPortfolioDashboardData(scope) : Promise.resolve(null),
@@ -40,7 +42,10 @@ export default async function DashboardPage({
           };
         })
       : Promise.resolve(null),
+    getPartnerAd("dashboard_home", { clientId: bootstrap.clientId }),
   ]);
+  // Tier 3: one partner card at the very bottom, below every number.
+  const partnerCard = partner ? <PartnerSpot ad={partner} variant="card" className="mt-10" /> : null;
 
   const firstName =
     user?.full_name?.trim().split(" ")[0] ||
@@ -53,30 +58,41 @@ export default async function DashboardPage({
     user && isBuildViewStaffRole(user.role) ? "original" : "construction";
 
   if (isProperty && propertyData) {
-    return <PropertyShowcaseShell data={propertyData} firstName={firstName} />;
+    return (
+      <>
+        <PropertyShowcaseShell data={propertyData} firstName={firstName} />
+        {partnerCard}
+      </>
+    );
   }
 
   if (isPortfolio && portfolioData) {
     return (
-      <PortfolioShowcaseShell
-        data={portfolioData}
-        firstName={firstName}
-        fullName={user?.full_name}
-        email={user?.email}
-        avatarUrl={user?.avatar_url}
-      />
+      <>
+        <PortfolioShowcaseShell
+          data={portfolioData}
+          firstName={firstName}
+          fullName={user?.full_name}
+          email={user?.email}
+          avatarUrl={user?.avatar_url}
+        />
+        {partnerCard}
+      </>
     );
   }
 
   return (
-    <ExecutiveOverviewShell
-      firstName={firstName}
-      fullName={user?.full_name}
-      email={user?.email}
-      avatarUrl={user?.avatar_url}
-      data={data!}
-      canUpdateStatus={canUpdateStatus}
-      variant={overviewVariant}
-    />
+    <>
+      <ExecutiveOverviewShell
+        firstName={firstName}
+        fullName={user?.full_name}
+        email={user?.email}
+        avatarUrl={user?.avatar_url}
+        data={data!}
+        canUpdateStatus={canUpdateStatus}
+        variant={overviewVariant}
+      />
+      {partnerCard}
+    </>
   );
 }

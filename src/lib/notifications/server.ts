@@ -14,6 +14,7 @@ import {
   sendTransactionalEmail,
 } from "@/lib/email/send";
 import { siteConfig } from "@/lib/site-config";
+import { countSponsor, getPartnerAd } from "@/lib/sponsors/server";
 import type { NotificationRuleKey, PlatformSettings } from "@/lib/admin/platform-settings";
 import type {
   NotificationDeliveryChannel,
@@ -238,6 +239,18 @@ async function loadRecipients(userIds: string[]): Promise<RecipientRow[]> {
   }));
 }
 
+/**
+ * Partner line only on scan, report and timeline emails. Never on invoices,
+ * issues, comments, sign-in or account emails.
+ */
+const PARTNER_RULES = new Set<NotificationRuleKey>(["onUpload", "onTimeline", "onSiteActivity"]);
+function emailAllowsPartner(link: string | null | undefined, rule?: NotificationRuleKey): boolean {
+  const l = (link ?? "").toLowerCase();
+  if (/invoice|issue|billing|password|verify|login|comment/.test(l)) return false;
+  if (rule) return PARTNER_RULES.has(rule);
+  return /tour|report|timeline|progress|compare|matterport/.test(l);
+}
+
 async function emailNotificationRecipients(
   userIds: string[],
   payload: { title: string; message: string; link?: string | null },
@@ -249,10 +262,19 @@ async function emailNotificationRecipients(
     const users = await loadRecipients(userIds);
     const absolute = absoluteLink(payload.link);
     const linkLine = absolute ? `\n\nView: ${absolute}` : "";
+    const partner = emailAllowsPartner(payload.link, rule) ? await getPartnerAd("email_footer", {}, false) : null;
     const html = buildNotificationEmailHtml({
       title: payload.title,
       message: payload.message,
       link: payload.link,
+      partner: partner
+        ? {
+            brand: partner.brand,
+            headline: partner.headline,
+            href: partner.href ? `${siteConfig.url}${partner.href}` : null,
+            logoUrl: partner.logoUrl,
+          }
+        : null,
     });
 
     await Promise.all(
@@ -297,6 +319,7 @@ async function emailNotificationRecipients(
           error: result.error ?? null,
           title: payload.title,
         });
+        if (partner && result.ok) await countSponsor(partner.id, "view");
       })
     );
   } catch (err) {

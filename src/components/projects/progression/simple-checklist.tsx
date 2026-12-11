@@ -50,6 +50,7 @@ import { EditLevelsDialog } from "@/components/projects/progression/edit-levels-
 import { LEVEL_TYPE_LABELS } from "@/lib/progression/levels";
 import { cn, formatDate } from "@/lib/utils";
 import { FACES, FACE_LABELS, type Face } from "@/lib/progression/faces";
+import { ChecklistPartner } from "@/components/sponsors/client-partner";
 
 type Tab = "inside" | "outside" | "site";
 type PendingAction = { step: ChecklistStep; action: "start" | "done" };
@@ -287,6 +288,9 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
         : "Site works";
   const allSteps = view?.phases.flatMap((p) => p.steps) ?? [];
   const next = allSteps.find((s) => s.id === view?.nextStepId) ?? null;
+  // Open stage on this floor, for the Tier 2 partner line under the list.
+  const openPhase = next ? view?.phases.find((p) => p.steps.some((s) => s.id === next.id)) ?? null : null;
+  const stageText = openPhase && next ? `${openPhase.name} ${next.title}` : "";
   const canEdit = overview.canEdit;
   // The big % is the place's whole %, from the same numbers as the tabs and the picker.
   const headerPercent =
@@ -531,6 +535,8 @@ export function SimpleChecklist({ projectId, onChanged }: { projectId: string; o
           })}
         </ul>
       )}
+
+      {!floorChart && stageText ? <ChecklistPartner projectId={projectId} stageText={stageText} /> : null}
 
       {toast ? (
         <div

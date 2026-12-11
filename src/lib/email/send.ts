@@ -30,7 +30,25 @@ export function buildNotificationEmailHtml(params: {
   title: string;
   message: string;
   link?: string | null;
+  /** Tier 3 partner line under the card (scan, report and timeline emails only). */
+  partner?: { brand: string; headline: string; href: string | null; logoUrl: string | null } | null;
 }): string {
+  const p = params.partner;
+  const partnerRow = p
+    ? `<tr>
+      <td align="center" style="padding:14px 8px 0">
+        <p style="margin:0;max-width:520px;font-size:12px;line-height:1.5;color:#64748B">
+          <span style="text-transform:uppercase;letter-spacing:0.08em;font-weight:600">Partner</span>
+          ${p.logoUrl ? `&nbsp;<img src="${escapeHtml(p.logoUrl)}" alt="${escapeHtml(p.brand)}" height="14" style="vertical-align:middle;height:14px;border:0">` : ""}
+          &nbsp;${escapeHtml(p.brand)} · ${
+            p.href
+              ? `<a href="${escapeHtml(p.href)}" style="color:#475569">${escapeHtml(p.headline)}</a>`
+              : escapeHtml(p.headline)
+          }
+        </p>
+      </td>
+    </tr>`
+    : "";
   const absoluteLink = params.link
     ? params.link.startsWith("http")
       ? params.link
@@ -64,6 +82,7 @@ export function buildNotificationEmailHtml(params: {
         </table>
       </td>
     </tr>
+    ${partnerRow}
   </table>
 </body>
 </html>`;
