@@ -48,6 +48,17 @@ interface OperationsDashboardProps {
   avatarUrl?: string | null;
 }
 
+/** Under the month's paid total: what is still owed and when money last came in. */
+function revenueNote(outstanding: number, lastPaid: string | null): string | undefined {
+  const parts: string[] = [];
+  if (outstanding > 0) parts.push(`${formatCurrency(outstanding)} to collect`);
+  if (lastPaid) {
+    const d = new Date(lastPaid);
+    parts.push(`last paid ${d.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`);
+  }
+  return parts.length ? parts.join(" · ") : undefined;
+}
+
 function welcomeInitials(name?: string | null, email?: string | null) {
   const source = name?.trim() || email?.trim() || "?";
   return source
@@ -446,6 +457,8 @@ export function OperationsDashboard({
               label="Monthly Revenue"
               value={formatCurrency(stats.monthlyRevenue)}
               icon={IndianRupee}
+              trend={revenueNote(stats.outstandingAmount, stats.lastPaidDate)}
+              trendTone="neutral"
             />
           </>
         ) : null}

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/admin";
 import type { DashboardStats, InvoiceStatus, ProjectStatus, ProjectTour, IssueWithRelations, TimelineEventWithRelations } from "@/lib/types";
 import {
   averageProgress,
@@ -38,6 +39,10 @@ export type AdminDashboardStats = {
   draftInvoices: number;
   monthlyRevenue: number;
   billedThisMonth: number;
+  /** Sent or overdue invoices not yet paid. */
+  outstandingAmount: number;
+  /** When the latest paid invoice was paid. */
+  lastPaidDate: string | null;
   recentActivity: Awaited<ReturnType<typeof getDashboardStats>>["recentActivity"];
   recentUploads: Array<{
     id: string;
@@ -129,6 +134,18 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
     )
     .reduce((sum, inv) => sum + Number(inv.amount), 0);
 
+  const outstandingAmount = invoices
+    .filter((inv) => inv.status === "sent" || inv.status === "overdue")
+    .reduce((sum, inv) => sum + Number(inv.amount), 0);
+
+  const lastPaidDate =
+    invoices
+      .filter((inv) => inv.status === "paid")
+      .map((inv) => inv.paid_date ?? inv.created_at)
+      .filter(Boolean)
+      .sort()
+      .at(-1) ?? null;
+
   const recentUploads = allReports.slice(0, 5).map((r) => ({
     id: r.id,
     type: "Report",
@@ -162,6 +179,8 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
     draftInvoices: invoiceStatusCounts.draft ?? 0,
     monthlyRevenue,
     billedThisMonth,
+    outstandingAmount,
+    lastPaidDate,
     recentActivity: activityRes.data ?? [],
     recentUploads,
     projectsByStatus: Object.entries(statusCounts).map(([status, count]) => ({
@@ -563,6 +582,32 @@ export type AdminOperationsStats = AdminDashboardStats & {
   todaysUploads: number;
 };
 
+/** Projects whose checklist was ticked (logs or sides) since `since`. */
+async function recentChecklistProjectIds(since: Date): Promise<Set<string>> {
+  const supabase = createServiceRoleClient();
+  const sinceIso = since.toISOString();
+  const [logsRes, facesRes] = await Promise.all([
+    supabase
+      .from("project_progression_logs")
+      .select("progression:project_progressions!inner(project_id)")
+      .gte("created_at", sinceIso),
+    supabase
+      .from("progression_step_faces")
+      .select("step:project_progression_steps!inner(progression:project_progressions!inner(project_id))")
+      .gte("updated_at", sinceIso),
+  ]);
+  const ids = new Set<string>();
+  type Prog = { project_id: string } | { project_id: string }[] | null;
+  const add = (prog: Prog) => {
+    for (const p of Array.isArray(prog) ? prog : prog ? [prog] : []) ids.add(p.project_id);
+  };
+  for (const row of (logsRes.data ?? []) as { progression: Prog }[]) add(row.progression);
+  for (const row of (facesRes.data ?? []) as { step: { progression: Prog } | { progression: Prog }[] | null }[]) {
+    for (const st of Array.isArray(row.step) ? row.step : row.step ? [row.step] : []) add(st.progression);
+  }
+  return ids;
+}
+
 export async function getAdminOperationsStats(): Promise<AdminOperationsStats> {
   await requireStaffPermission("read", "analytics");
   const supabase = await createClient();
@@ -581,6 +626,7 @@ export async function getAdminOperationsStats(): Promise<AdminOperationsStats> {
     recentToursRes,
     allProjectsRes,
     storage,
+    checklistActive,
   ] = await Promise.all([
     supabase
       .from("project_tours")
@@ -602,6 +648,7 @@ export async function getAdminOperationsStats(): Promise<AdminOperationsStats> {
       .select("id, status")
       .is("deleted_at", null),
     getStorageTotals(),
+    recentChecklistProjectIds(fortyFiveDaysAgo),
   ]);
 
   const liveProjects = allProjectsRes.data ?? [];
@@ -622,9 +669,10 @@ export async function getAdminOperationsStats(): Promise<AdminOperationsStats> {
   // Projects that still need their first Matterport / walkthrough upload.
   const pendingUploads = liveProjects.filter((p) => !projectsWithTours.has(p.id)).length;
 
-  // Active projects with no tour, or whose latest capture is older than 45 days.
+  // Active projects with no tour scan and no checklist work in the last 45 days.
   const projectsRequiringUpdates = liveProjects.filter((p) => {
     if (p.status !== "planning" && p.status !== "in_progress") return false;
+    if (checklistActive.has(p.id)) return false;
     const last = latestTourByProject.get(p.id);
     if (!last) return true;
     return new Date(last) < fortyFiveDaysAgo;
