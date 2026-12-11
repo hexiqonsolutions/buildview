@@ -50,18 +50,13 @@ const navSections: Array<{
       { href: "/admin/clients", label: "Client Manager", icon: Users, resource: "clients" },
       { href: "/admin/projects", label: "Project Manager", icon: FolderKanban, resource: "projects" },
       { href: "/admin/upload", label: "Upload Center", icon: Upload, resource: "upload" },
-    ],
-  },
-  {
-    label: "Content",
-    items: [
       { href: "/admin/tours", label: "Tour Manager", icon: Camera, resource: "matterport" },
-      { href: "/admin/invoices", label: "Invoices", icon: ReceiptIndianRupee, resource: "invoices", portals: ["construction"] },
     ],
   },
   {
     label: "System",
     items: [
+      { href: "/admin/invoices", label: "Invoices", icon: ReceiptIndianRupee, resource: "invoices", portals: ["construction"] },
       { href: "/admin/users", label: "User Manager", icon: UserCog, resource: "users" },
       {
         href: "/admin/tour-viewers",
