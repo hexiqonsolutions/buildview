@@ -592,8 +592,8 @@ async function recentChecklistProjectIds(since: Date): Promise<Set<string>> {
       .select("progression:project_progressions!inner(project_id)")
       .gte("created_at", sinceIso),
     supabase
-      .from("progression_step_faces")
-      .select("step:project_progression_steps!inner(progression:project_progressions!inner(project_id))")
+      .from("progression_step_faces" as never)
+      .select("project_id")
       .gte("updated_at", sinceIso),
   ]);
   const ids = new Set<string>();
@@ -602,9 +602,7 @@ async function recentChecklistProjectIds(since: Date): Promise<Set<string>> {
     for (const p of Array.isArray(prog) ? prog : prog ? [prog] : []) ids.add(p.project_id);
   };
   for (const row of (logsRes.data ?? []) as { progression: Prog }[]) add(row.progression);
-  for (const row of (facesRes.data ?? []) as { step: { progression: Prog } | { progression: Prog }[] | null }[]) {
-    for (const st of Array.isArray(row.step) ? row.step : row.step ? [row.step] : []) add(st.progression);
-  }
+  for (const row of (facesRes.data ?? []) as { project_id: string }[]) ids.add(row.project_id);
   return ids;
 }
 
