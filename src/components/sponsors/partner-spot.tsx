@@ -90,7 +90,7 @@ export function PartnerSpot({
       {label}
       {variant === "band" ? <span className="text-xs text-slate-500">presented by</span> : null}
       {logo}
-      <p className="min-w-0 flex-1 text-sm text-slate-700 dark:text-slate-300">{ad.headline}</p>
+      <p className="min-w-[12rem] flex-1 text-sm text-slate-700 dark:text-slate-300">{ad.headline}</p>
       {link}
       {onClose ? (
         <button
