@@ -88,32 +88,32 @@ const services = [
 
 const faqs = [
   {
-    question: "How quickly can BuildView be deployed?",
+    question: "How soon can I start?",
     answer:
       "Most projects can be onboarded within a few days depending on project size and documentation requirements.",
   },
   {
-    question: "Does BuildView support multiple projects?",
+    question: "Can I manage more than one project?",
     answer:
       "Yes. Monitor multiple construction projects from one centralized dashboard.",
   },
   {
-    question: "Can clients access the platform?",
+    question: "Can my clients see the project too?",
     answer:
       "Yes. Role-based permissions ensure every stakeholder only sees the information relevant to them.",
   },
   {
-    question: "Can we upload our own reports and drawings?",
+    question: "Can I upload my own drawings and reports?",
     answer:
       "Absolutely. BuildView supports drawings, BOQs, contracts, reports, and other project documentation.",
   },
   {
-    question: "Can BuildView fit into our existing construction reporting workflow?",
+    question: "Will it work with the way we already report progress?",
     answer:
       "BuildView provides a centralized workspace for project information, reports, drawings, visual records, and issue tracking. Our team can discuss how your existing workflow can be organized within the platform and confirm any specific integration requirements.",
   },
   {
-    question: "How often do we need to capture our construction site?",
+    question: "How often should I scan my construction site?",
     answer:
       "Capture frequency can be planned according to your project milestones, reporting requirements, and monitoring needs. BuildView can help organize dated visual records so teams can review site conditions across different visits.",
   },

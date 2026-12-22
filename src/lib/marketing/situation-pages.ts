@@ -45,7 +45,7 @@ export const builderPage: SituationPage = {
     description:
       "Check construction progress without travelling to every site. Dated 360° site scans, a step-by-step progress tracker and reports for builders in Mumbai, Navi Mumbai and Thane.",
   },
-  question: "How can a builder check site progress without visiting every day?",
+  question: "How can I monitor my construction site?",
   answer:
     "Have the site scanned in 360° at a fixed interval and keep every scan by date. You walk each floor from a browser, compare it with the last scan, and check it against what the site team has marked as done. You still visit, but for decisions, not for a basic look.",
   problemTitle: "“Kitna hua?” Ten calls a day, and still no clear picture.",
@@ -85,12 +85,12 @@ export const builderPage: SituationPage = {
   ],
   faqs: [
     {
-      question: "Does my site team need training or equipment?",
+      question: "Do I need any equipment or training?",
       answer:
         "No equipment. Our team does the scanning. Your engineer only taps Start and End on each step and adds photos from a phone.",
     },
     {
-      question: "How often do you scan the site?",
+      question: "How often will you scan my site?",
       answer: "Usually once a month, and up to 4 times a month if the work is moving fast.",
     },
     {
@@ -98,7 +98,7 @@ export const builderPage: SituationPage = {
       answer: "Only the people you give portal access to or share a link with.",
     },
     {
-      question: "Does this replace my engineer's site visits?",
+      question: "Can this replace site visits?",
       answer:
         "No. Quality checks and technical inspections still need your engineer on site. BuildView gives you a dated visual record between those visits.",
     },
@@ -120,7 +120,7 @@ export const interiorPage: SituationPage = {
     description:
       "Turn finished homes and offices into 360° walkthroughs new clients can explore from a link. A real-work portfolio for interior designers and architects.",
   },
-  question: "How can an interior designer show finished work to a new client?",
+  question: "How can I show my interior design work to clients?",
   answer:
     "Scan the finished project in 360° before handover, or with the owner's permission after it. The client opens a link and walks through every room at their own pace, so they see real size, finish and flow, which photos and renders can't give them.",
   problemTitle: "They said yes to the drawing. They said no to the room.",
@@ -160,22 +160,22 @@ export const interiorPage: SituationPage = {
   ],
   faqs: [
     {
-      question: "Is this a 3D render?",
-      answer: "No. It is a scan of a real, finished space. What the client sees is what was built.",
+      question: "Is it a 3D render or the real place?",
+      answer: "The real place. It is a scan of a finished space, not a render. What the client sees is what was built.",
     },
     {
-      question: "Does my client need an app?",
+      question: "Do my clients need to download an app?",
       answer: "No. The walkthrough opens in a browser on a phone or computer.",
     },
     {
-      question: "Can I show a design that isn't built yet?",
+      question: "Can I show a design that is not built yet?",
       answer:
         "Not with a scan. We record real spaces. You can show a finished project in a similar style, so the client can judge your work.",
     },
     {
-      question: "What about the home owner's privacy?",
+      question: "Do I need the home owner's permission?",
       answer:
-        "Take the owner's permission before the scan. The link goes only to the people you share it with.",
+        "Yes, take it before the scan. The link goes only to the people you share it with.",
     },
   ],
   related: { href: "/interior-showcase", label: "See everything in Interior Showcase" },
@@ -195,7 +195,7 @@ export const pmcPage: SituationPage = {
     description:
       "Keep a dated 360° visual record of every site stage. Site documentation, issue tracking and progress reports for PMCs and project managers.",
   },
-  question: "What is the best way to document a construction site visually?",
+  question: "How can I keep a record of my construction site?",
   answer:
     "Scan each floor in 360° before the work gets covered, store every scan by date, and link issues, drawings and reports to the same project. A 360° scan records the whole room, so you can go back and look at something nobody thought to photograph.",
   problemTitle: "Six months later, someone asks what was behind that wall.",
@@ -235,17 +235,17 @@ export const pmcPage: SituationPage = {
   ],
   faqs: [
     {
-      question: "Why 360° scans and not just site photos?",
+      question: "Are normal site photos not enough?",
       answer:
         "A photo shows what someone chose to point at. A 360° scan records the whole space, so you can look around later. Site photos still help for close-up detail, and you can keep both in BuildView.",
     },
     {
-      question: "Can a scan be used as proof in a dispute?",
+      question: "Can I use a scan as proof if there is a dispute?",
       answer:
         "It gives you a dated visual record to support your discussion. Whether it is accepted as formal evidence depends on your contract and the forum, so check with your legal advisor.",
     },
     {
-      question: "Can the client and consultants log in too?",
+      question: "Can my client and consultants see it too?",
       answer: "Yes. Each person gets access according to their role on the project.",
     },
   ],
@@ -267,7 +267,7 @@ export const lenderPage: SituationPage = {
     description:
       "Dated 360° site records that support construction finance reviews for banks, HFCs and NBFCs. Visual information alongside your existing inspection process.",
   },
-  question: "How can a lender see construction progress between site inspections?",
+  question: "How can a bank check the progress of a construction project?",
   answer:
     "Ask for dated 360° scans of the financed project at agreed stages. Credit and technical teams can walk the site from a browser and compare it with earlier scans before a review. The scans support the lender's own technical, legal and financial checks. They do not replace them.",
   problemTitle: "The file says 60% complete. What does that look like?",
@@ -307,17 +307,17 @@ export const lenderPage: SituationPage = {
   ],
   faqs: [
     {
-      question: "Does BuildView replace our technical valuer or site inspection?",
+      question: "Can this replace our site inspection or valuer?",
       answer:
         "No. BuildView gives visual information and documentation. Valuation, technical, legal and financial checks stay with your appointed professionals.",
     },
     {
-      question: "Does BuildView certify the percentage of work completed?",
+      question: "Will BuildView tell us how much work is completed?",
       answer:
-        "No. We record what the site looked like on a date. Your engineer or valuer decides the percentage.",
+        "Not as a certified percentage. We record what the site looked like on a date. Your engineer or valuer decides the percentage.",
     },
     {
-      question: "Who needs to agree before a scan?",
+      question: "Whose permission is needed to scan a site?",
       answer:
         "The developer or site owner must allow access and agree to who can view the scans. We settle this before the pilot starts.",
     },

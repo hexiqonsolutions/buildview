@@ -75,22 +75,22 @@ const reasons = [
 
 const faqs = [
   {
-    question: "Which industries does BuildView serve?",
+    question: "Who is BuildView for?",
     answer:
-      "BuildView supports construction intelligence, real estate virtual property tours, and interior design showcases—all powered by immersive 360° technology.",
+      "Builders, real estate teams, architects and interior designers. You can track a construction site, show a flat to buyers or show a finished interior, all in 360°.",
   },
   {
-    question: "How quickly can a project be onboarded?",
+    question: "How soon can I start?",
     answer:
       "Most projects can be onboarded within a few days depending on project size and capture requirements.",
   },
   {
-    question: "Can clients access the platform?",
+    question: "Can my clients see the project too?",
     answer:
       "Yes. Role-based permissions ensure every stakeholder only sees the information relevant to them.",
   },
   {
-    question: "Can we embed tours on websites?",
+    question: "Can I add a tour to my website?",
     answer:
       "Virtual experiences can be shared via secure links and, where compatible, embedded into project websites and landing pages.",
   },

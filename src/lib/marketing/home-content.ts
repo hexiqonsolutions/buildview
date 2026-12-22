@@ -214,28 +214,28 @@ const homeFaqSource: HomeFaqItem[] = [
     answer: null,
   },
   {
-    question: "Do we need special equipment or training?",
+    question: "Do I need any equipment or training?",
     answer:
       "No. Our team captures the space on site, and you view it in a browser on any phone or computer.",
   },
   {
-    question: "Who can see our walkthroughs?",
+    question: "Who can see my walkthrough?",
     // [TODO: confirm exact access controls]
     answer:
       "Only the people you share the link or portal access with.",
   },
   {
-    question: "Can our site engineers use it from a phone?",
+    question: "Can my site engineer use it on a phone?",
     answer:
       "Yes. They tap Start and End on each step and attach photos right from their mobile.",
   },
   {
-    question: "How does pricing work?",
+    question: "How much does it cost?",
     // [TODO: I will provide the starting price or package structure]
     answer: null,
   },
   {
-    question: "Can we try it first?",
+    question: "Can I try it first?",
     // [TODO: shown only if I enable the free sample offer]
     answer: null,
     requiresFreeSample: true,
