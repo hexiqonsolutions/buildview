@@ -30,7 +30,7 @@ export function MarketingFooter() {
 
       <div className="site-container py-16">
         <div className="grid grid-cols-1 gap-12 md:grid-cols-2 lg:grid-cols-12">
-          <div className="lg:col-span-4">
+          <div className="lg:col-span-3">
             <BrandLogo href="/" size="lg" tone="onDark" className="mb-5 max-w-44 overflow-hidden" />
             <p className="max-w-sm text-sm leading-relaxed text-slate-400">
               {siteConfig.description}
@@ -70,7 +70,22 @@ export function MarketingFooter() {
             </ul>
           </div>
 
-          <div className="lg:col-span-4">
+          <div className="lg:col-span-2">
+            <h4 className="mb-4 text-sm font-semibold uppercase tracking-wider text-white">
+              Who it helps
+            </h4>
+            <ul className="space-y-2.5 text-sm">
+              {siteConfig.footer.situations.map((item) => (
+                <li key={item.label}>
+                  <Link href={item.href} className="transition-colors hover:text-brand-accent">
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="lg:col-span-3">
             <h4 className="mb-4 text-sm font-semibold uppercase tracking-wider text-white">
               Contact
             </h4>
@@ -115,17 +130,6 @@ export function MarketingFooter() {
               <li className="flex items-start gap-3">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brand-accent" />
                 <span>{siteConfig.contact.address}</span>
-              </li>
-              <li className="text-slate-500">
-                Website:{" "}
-                <a
-                  href="https://buildview.in"
-                  className="text-slate-300 transition-colors hover:text-brand-accent"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  buildview.in
-                </a>
               </li>
             </ul>
           </div>

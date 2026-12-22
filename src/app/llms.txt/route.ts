@@ -1,5 +1,6 @@
 import { getVisibleHomeFaqs } from "@/lib/marketing/home-content";
 import { solutions } from "@/lib/marketing/solutions";
+import { situationPages } from "@/lib/marketing/situation-pages";
 import { siteConfig } from "@/lib/site-config";
 
 export const dynamic = "force-static";
@@ -35,6 +36,9 @@ export function GET() {
       (s) => `- [${s.navLabel}](${url}${s.href}): ${s.seo.description}`
     ),
     "",
+    "## Common situations and short answers",
+    "",
+    ...situationPages.flatMap((p) => [`### [${p.question}](${url}${p.path})`, "", p.answer, ""]),
     "## Platform features",
     "",
     "- 360° virtual walkthroughs of sites, flats and interiors",

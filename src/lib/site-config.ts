@@ -84,6 +84,12 @@ export const siteConfig = {
   ],
   footer: {
     solutions: solutions.map((s) => ({ label: s.navLabel, href: s.href })),
+    situations: [
+      { label: "Builders: site progress", href: "/construction-progress-monitoring" },
+      { label: "Designers: 360° portfolio", href: "/360-interior-portfolio" },
+      { label: "PMCs: site records", href: "/project-visual-documentation" },
+      { label: "Lenders: project visibility", href: "/construction-loan-monitoring" },
+    ],
     features: [
       { label: "Virtual Tours", href: "/services#virtual-tours" },
       { label: "Compare Progress", href: "/services#compare-tours" },

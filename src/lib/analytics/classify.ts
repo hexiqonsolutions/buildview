@@ -109,7 +109,7 @@ export function isMarketingPath(path: string): boolean {
   const p = path.split("?")[0].replace(/\/+$/, "") || "/";
   return (
     p === "/" ||
-    /^\/(about|construction-intelligence|contact|cookies|interior-showcase|privacy|projects|real-estate-showcase|services|terms)(\/|$)/.test(p)
+    /^\/(about|360-interior-portfolio|construction-intelligence|construction-loan-monitoring|construction-progress-monitoring|contact|cookies|interior-showcase|privacy|project-visual-documentation|projects|real-estate-showcase|services|terms)(\/|$)/.test(p)
   );
 }
 

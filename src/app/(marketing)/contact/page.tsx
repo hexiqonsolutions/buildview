@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Metadata } from "next";
 import { Clock, Instagram, Mail, MapPin, MessageCircle, MessageSquare, Phone } from "lucide-react";
 import { BookDemoSection } from "@/components/marketing/book-demo-section";
-import { ContactForm } from "@/components/marketing/contact-form";
+import { EnquiryForm } from "@/components/marketing/enquiry-form";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { PageHero } from "@/components/marketing/page-hero";
 import { Section } from "@/components/marketing/section";
@@ -109,7 +109,7 @@ export default function ContactPage() {
       <TrustBar />
 
       <Section>
-        <div className="grid gap-12 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-5">
           <div className="lg:col-span-2">
             <h2 className="font-display text-2xl font-bold text-brand-primary dark:text-white">
               Contact Information
@@ -193,7 +193,7 @@ export default function ContactPage() {
                 Tell Us About Your Project
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Share your service interest, project type, location, and preferred demo timing.
+                Your name and number are enough to start. We will ask the rest on the call.
               </p>
               <div className="mt-8">
                 <Suspense
@@ -201,7 +201,7 @@ export default function ContactPage() {
                     <div className="h-96 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />
                   }
                 >
-                  <ContactForm />
+                  <EnquiryForm page="/contact" withMessage />
                 </Suspense>
               </div>
             </div>

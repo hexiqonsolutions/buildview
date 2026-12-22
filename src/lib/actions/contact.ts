@@ -5,6 +5,7 @@ import { emailConfig, isContactEmailEnabled } from "@/lib/email/config";
 import { consumeRateLimit, formatRetryAfter, getClientIp } from "@/lib/rate-limit";
 import { validateFormData } from "@/lib/validations/parse";
 import { sendTransactionalEmail } from "@/lib/email/send";
+import { ENQUIRY_NEEDS, ENQUIRY_ROLES } from "@/lib/marketing/enquiry-options";
 import { siteConfig } from "@/lib/site-config";
 import {
   contactFormSchema,
@@ -23,7 +24,7 @@ export async function submitContact(
   if (formData.get("_gotcha")) {
     return {
       success:
-        "Thank you for reaching out. Our team will respond within one business day.",
+        "Thank you. We will call or WhatsApp you within one business day.",
     };
   }
 
@@ -45,26 +46,25 @@ export async function submitContact(
   if (isContactEmailEnabled()) {
     const sent = await sendTransactionalEmail({
       to: emailConfig.contactToEmail,
-      replyTo: data.email,
-      subject: `[BuildView] ${data.interest === "demo" ? "Demo request" : "Contact"} from ${data.name}`,
+      subject: `[BuildView] ${ENQUIRY_ROLES[data.role]}: ${ENQUIRY_NEEDS[data.need]} (${data.name})`,
       text: formatContactEmailBody(data),
     });
 
     if (!sent.ok) {
       return {
-        error: "Unable to send your message right now. Please email us directly.",
+        error: "Unable to send your enquiry right now. Please send it on WhatsApp instead.",
       };
     }
   } else if (process.env.NODE_ENV === "development") {
     console.info("[BuildView contact]", formatContactEmailBody(data));
   } else {
     return {
-      error: `Email delivery is not configured. Please contact us at ${siteConfig.contact.email}.`,
+      error: "Unable to send your enquiry right now. Please send it on WhatsApp instead.",
     };
   }
 
   return {
     success:
-      "Thank you for reaching out. Our team will respond within one business day.",
+      "Thank you. We will call or WhatsApp you within one business day.",
   };
 }

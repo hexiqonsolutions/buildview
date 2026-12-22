@@ -120,7 +120,7 @@ export function personName(label = "Name", { min = 2, max = LIMITS.name }: { min
   });
 }
 
-function phone(label = "Phone number") {
+export function phone(label = "Phone number") {
   return text(label, {
     min: 7,
     max: LIMITS.phone,
