@@ -4,6 +4,7 @@ import { getProjectInvoices } from "@/lib/data/invoices";
 import { getProjectDetail, getProjectTeam, getProjectWithClient } from "@/lib/data/projects";
 import { getProgressionTimeline } from "@/lib/data/progression-timeline";
 import { getProjectProgression } from "@/lib/data/progression";
+import { materialsReady } from "@/lib/data/materials";
 import { getProjectSpatialHierarchy } from "@/lib/actions/buildings";
 import { getProjectMedia } from "@/lib/actions/project-media";
 import { getProjectBuyerProperty } from "@/lib/actions/property-details";
@@ -64,7 +65,7 @@ export default async function ProjectDetailPage({
   const allowProgression =
     !isPortfolioClient && userEarly ? canViewProgression(userEarly.role) : false;
 
-  const [detail, invoices, spatialHierarchy, team, media, progression, propertyView, progressionTimeline, reportsPartner] =
+  const [detail, invoices, spatialHierarchy, team, media, progression, propertyView, progressionTimeline, reportsPartner, allowMaterials] =
     await Promise.all([
       getProjectDetail(id).catch(() => EMPTY_DETAIL),
       getProjectInvoices(id).catch(() => []),
@@ -77,6 +78,7 @@ export default async function ProjectDetailPage({
       isPropertyDashboard(client?.dashboard_type) ? getProjectBuyerProperty(id) : Promise.resolve(null),
       allowProgression ? getProgressionTimeline(id) : Promise.resolve([]),
       isPortfolioClient ? Promise.resolve(null) : getPartnerAd("reports_tab", { clientId: client?.id ?? project.client_id }),
+      isPortfolioClient ? Promise.resolve(false) : materialsReady(),
     ]);
   const property = propertyView && hasPropertyContent(propertyView) ? propertyView : null;
 
@@ -175,6 +177,7 @@ export default async function ProjectDetailPage({
           media={media}
           progression={allowProgression ? progression : null}
           allowProgression={allowProgression}
+          allowMaterials={allowMaterials}
           comments={detail.comments}
           currentUserId={user?.id}
           showComments={showComments}

@@ -102,6 +102,10 @@ const BuildingsFloorsManager = dynamic(
     ),
   { loading: () => <TabLoading /> }
 );
+const MaterialsPanel = dynamic(
+  () => import("@/components/projects/materials/materials-panel").then((mod) => mod.MaterialsPanel),
+  { loading: () => <TabLoading /> }
+);
 const ProjectTeamSection = dynamic(
   () =>
     import("@/components/projects/project-team-section").then(
@@ -163,6 +167,8 @@ interface ProjectDetailTabsProps {
    * When false, Progression tab and overview summary are hidden.
    */
   allowProgression?: boolean;
+  /** Materials register (construction projects, once migration 068 is applied). */
+  allowMaterials?: boolean;
   /** Team Discussion rendered inside Overview (not below all tabs). */
   comments?: ProjectCommentWithUser[];
   currentUserId?: string;
@@ -195,6 +201,7 @@ export function ProjectDetailTabs({
   media,
   progression = null,
   allowProgression = false,
+  allowMaterials = false,
   comments = [],
   currentUserId,
   showComments = false,
@@ -232,7 +239,7 @@ export function ProjectDetailTabs({
     { id: "overview", label: "Overview" },
     ...(propertyTab ? [{ id: "property", label: "Property details" }] : []),
     { id: "scans", label: isPortfolioIntel ? "Walkthroughs" : "Scans", badge: tours.length },
-    // Order: Overview, Scans, Progression, Timeline, Reports & Documents,
+    // Order: Overview, Scans, Progression, Materials, Timeline, Reports & Documents,
     // Site Images, Team, Issues; then Buildings (staff). Invoices have their own page.
     ...(showConstructionTabs
       ? [
@@ -248,6 +255,7 @@ export function ProjectDetailTabs({
                 },
               ]
             : []),
+          ...(allowMaterials && projectId ? [{ id: "materials", label: "Materials" }] : []),
           { id: "timeline", label: "Timeline", badge: timelineAll.length },
         ]
       : []),
@@ -427,6 +435,12 @@ export function ProjectDetailTabs({
           {showProgression && progression ? (
             <TabPanel value="progression" className="mt-6">
               <ProgressionPanel initial={progression} checklistOnly />
+            </TabPanel>
+          ) : null}
+
+          {allowMaterials && projectId ? (
+            <TabPanel value="materials" className="mt-6">
+              <MaterialsPanel projectId={projectId} />
             </TabPanel>
           ) : null}
 

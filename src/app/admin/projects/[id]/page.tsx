@@ -5,6 +5,7 @@ import { getProjectInvoices } from "@/lib/data/invoices";
 import { getProjectDetail, getProjectTeam, getProjectWithClient } from "@/lib/data/projects";
 import { getProgressionTimeline } from "@/lib/data/progression-timeline";
 import { getProjectProgression } from "@/lib/data/progression";
+import { materialsReady } from "@/lib/data/materials";
 import { EditProjectDetailsDialog } from "@/components/admin/edit-project-details-dialog";
 import { getProjectSpatialHierarchy } from "@/lib/actions/buildings";
 import { getProjectMediaAdmin } from "@/lib/actions/project-media";
@@ -57,7 +58,7 @@ export default async function AdminProjectDetailPage({
   const allowProgression =
     !isPortfolioClient && currentUser ? canViewProgression(currentUser.role) : false;
 
-  const [detail, invoices, spatialHierarchy, team, projectMedia, clients, progression, propertyData, progressionTimeline] =
+  const [detail, invoices, spatialHierarchy, team, projectMedia, clients, progression, propertyData, progressionTimeline, allowMaterials] =
     await Promise.all([
       getProjectDetail(id),
       getProjectInvoices(id),
@@ -70,6 +71,7 @@ export default async function AdminProjectDetailPage({
         : Promise.resolve(null),
       isPropertyClient ? getPropertyEditorData(id).catch(() => null) : Promise.resolve(null),
       allowProgression ? getProgressionTimeline(id) : Promise.resolve([]),
+      isPortfolioClient ? Promise.resolve(false) : materialsReady(),
     ]);
   const latestTour = detail.tours[0] ?? null;
 
@@ -182,6 +184,7 @@ export default async function AdminProjectDetailPage({
         allowInvoices
         progression={allowProgression ? progression : null}
         allowProgression={allowProgression}
+        allowMaterials={allowMaterials}
         comments={detail.comments}
         currentUserId={currentUser?.id}
         showComments={showComments}
