@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
-import type { MaterialFloor } from "@/lib/actions/materials";
+import type { MaterialFloor } from "@/lib/materials/server";
 import { MATERIAL_STAGES } from "@/lib/materials/catalog";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";

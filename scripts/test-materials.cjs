@@ -66,3 +66,76 @@ test("import: bad rows are explained, not guessed", () => {
   assert.deepEqual(r.errors.map((e) => e.line), [1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
   assert.deepEqual(r.rows.map((x) => x.name), ["Tile grout"]);
 });
+
+const k = jiti(path.join(root, "src/lib/materials/calculator.ts"));
+const item = (kind, type, x = {}) => ({ id: "1", kind, type, label: "", floorIds: [], count: 1, length: null, width: null, height: null, tileHeight: null, openings: null, fileId: null, source: null, check: false, ...x });
+const noWaste = { ...k.DEFAULT_RATES, waste_concrete: 0, waste_steel: 0, waste_walls: 0, waste_tiles: 0, waste_finish: 0 };
+const calc = (items, settings = {}, rates = noWaste) => Object.fromEntries(k.calculate(items, rates, { ...k.DEFAULT_SETTINGS, ...settings }).map((r) => [`${r.catalogKey}|${r.stage}|${r.floorId ?? ""}`, r.quantity]));
+
+test("calculator: 100 sq m slab, 120 mm thick", () => {
+  const slab = item("concrete", "slab", { length: 10, width: 10, height: 0.12 });
+  const q = calc([slab]);
+  assert.equal(q["cement|structure|"], 96);
+  assert.equal(q["steel_all|structure|"], 960);
+  assert.equal(q["river_sand|structure|"], 5.4);
+  assert.equal(q["aggregate_20|structure|"], 6.5);
+  assert.equal(q["aggregate_10|structure|"], 4.4);
+  assert.equal(q["binding_wire|structure|"], 10);
+  assert.equal(calc([slab], {}, k.DEFAULT_RATES)["cement|structure|"], 99); // 96 + 3% = 98.88
+  assert.deepEqual(calc([slab], { concrete: "rmc", steel: "bars" }), { "rmc|structure|": 12 });
+});
+
+test("calculator: every type gives only known materials, in the list's unit", () => {
+  for (const kind of k.WORK_KINDS) for (const t of k.WORK[kind].types) {
+    const rows = k.calculate([item(kind, t.key, { length: 4, width: kind === "wall" ? 0.15 : 3, height: kind === "concrete" ? 0.5 : 3, tileHeight: 1 })], k.DEFAULT_RATES, { concrete: "site", steel: kind === "bars" ? "bars" : "estimate" });
+    assert.ok(rows.length, `${kind} ${t.key}`);
+    for (const r of rows) assert.equal(c.catalogMaterial(r.catalogKey)?.unit, r.unit, r.catalogKey);
+    if (kind === "concrete") assert.ok(rows.some((r) => r.catalogKey === "steel_all"), t.key);
+  }
+});
+
+test("calculator: walls deduct openings", () => {
+  const q = calc([item("wall", "aac", { length: 10, height: 3, width: 0.2, openings: 5, count: 2 })]);
+  assert.equal(q["aac_block|walls|"], 417); // 50 sq m x 8.33
+  assert.equal(q["block_adhesive|walls|"], 7);
+  assert.deepEqual(calc([item("wall", "aac", { length: 2, height: 2, width: 0.1, openings: 9 })]), {});
+});
+
+test("calculator: rooms, dry and tiled", () => {
+  const dry = calc([item("room", "floor_tiles", { length: 4, width: 3, height: 3, openings: 2 })]);
+  assert.equal(dry["floor_tiles|flooring|"], 12);
+  assert.equal(dry["skirting|flooring|"], 14);
+  assert.equal(dry["interior_paint|painting|"], 8.9); // (42 - 2 + 12) x 0.17 = 8.84
+  const wet = calc([item("room", "antiskid_tiles", { length: 2, width: 1.5, height: 3, tileHeight: 3 })]);
+  assert.equal(wet["wall_tiles|flooring|"], 21);
+  assert.equal(wet["skirting|flooring|"], undefined);
+  assert.equal(wet["interior_paint|painting|"], 0.6); // ceiling only, 3 sq m
+});
+
+test("calculator: bar schedule weight, and same size on several floors", () => {
+  assert.equal(calc([item("bars", "12", { length: 12, count: 100 })], { steel: "bars" })["steel_12|structure|"], 1067);
+  assert.deepEqual(calc([item("bars", "12", { length: 12, count: 100 })]), {}); // not counted twice with the estimate
+  const q = calc([item("opening", "window", { count: 3, floorIds: ["a", "b"] })]);
+  assert.deepEqual(q, { "window|doors|a": 3, "window|doors|b": 3 });
+});
+
+test("calculator: missing and unusual sizes", () => {
+  const slab = item("concrete", "slab", { length: 10, width: 10 });
+  assert.deepEqual(k.missingFields(slab), ["Thickness or height (m)"]);
+  assert.deepEqual(calc([slab]), {});
+  assert.deepEqual(k.unusualFields({ ...slab, height: 120 }), ["Thickness or height (m)"]);
+  assert.deepEqual(k.unusualFields({ ...slab, height: 0.12 }), []);
+});
+
+test("calculator: typed lengths", () => {
+  const cases = { "3.5": 3.5, "150mm": 0.15, "15 cm": 0.15, "12'6\"": 3.81, "12'-6\"": 3.81, "10 ft": 3.048, "9\"": 0.229, "4.5 in": 0.114, "12’ 6”": 3.81, "0": 0 };
+  for (const [text, m] of Object.entries(cases)) assert.equal(k.parseLength(text), m, text);
+  for (const bad of ["", "abc", "3x4", "-2", "3.5 kg"]) assert.equal(k.parseLength(bad), null, bad);
+});
+
+test("calculator: converts to the project's unit", () => {
+  assert.equal(k.convertQuantity(960, "kg", "tonne"), 0.96);
+  assert.equal(k.convertQuantity(2.83168, "cu m", "brass"), 1);
+  assert.equal(k.convertQuantity(10, "sq m", "sq ft"), 107.7);
+  assert.equal(k.convertQuantity(10, "bag", "kg"), null);
+});

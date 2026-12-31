@@ -48,6 +48,7 @@ export const MATERIAL_CATALOG: readonly CatalogMaterial[] = [
     ["aggregate_20", "Aggregate 20 mm", "cu m"],
     ["aggregate_10", "Aggregate 10 mm", "cu m"],
     ["rmc", "Ready-mix concrete", "cu m"],
+    ["steel_all", "Steel bars (all sizes)", "kg"],
     ["steel_8", "Steel bar 8 mm", "kg"],
     ["steel_10", "Steel bar 10 mm", "kg"],
     ["steel_12", "Steel bar 12 mm", "kg"],

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { ChevronDown, FileSpreadsheet, Loader2, Pencil, Plus } from "lucide-react";
+import { Calculator, ChevronDown, FileSpreadsheet, Loader2, Pencil, Plus } from "lucide-react";
 import { saveMaterialPlans, type MaterialsView, type MaterialView } from "@/lib/actions/materials";
 import type { MaterialRef } from "@/lib/validations/materials";
 import { MATERIAL_CATALOG, MATERIAL_STAGES, STAGE_LABELS, type MaterialStage } from "@/lib/materials/catalog";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FloorSelect, FormError, parseQuantity, StageSelect } from "@/components/projects/materials/form-parts";
+import { CalculateDialog } from "@/components/projects/materials/calculate-dialog";
 import { MaterialPicker, pickExisting, type PickedMaterial } from "@/components/projects/materials/material-picker";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +22,7 @@ type Editing = { material: MaterialView | null; line: PlanRow | null };
 export function RequiredSection({ projectId, view, onSaved }: { projectId: string; view: MaterialsView; onSaved: Saved }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [importing, setImporting] = useState(false);
+  const [calculating, setCalculating] = useState(false);
   const rows = useMemo(
     () => view.materials.filter((m) => m.plans.length > 0).map((m) => ({ m, r: requiredFor(m.plans, m.usage, stockOf(m.totals)) })),
     [view.materials]
@@ -28,22 +30,36 @@ export function RequiredSection({ projectId, view, onSaved }: { projectId: strin
 
   return (
     <div className="space-y-4">
-      {view.canManage ? (
+      {view.canManage || view.canCalculate ? (
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" className="h-11" onClick={() => setEditing({ material: null, line: null })}>
-            <Plus aria-hidden />
-            Add required quantity
-          </Button>
-          <Button variant="outline" className="h-11" onClick={() => setImporting(true)}>
-            <FileSpreadsheet aria-hidden />
-            Import from Excel
-          </Button>
+          {view.canCalculate ? (
+            <Button className="h-11 bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100" onClick={() => setCalculating(true)}>
+              <Calculator aria-hidden />
+              Calculate from drawings
+            </Button>
+          ) : null}
+          {view.canManage ? (
+            <>
+              <Button variant="outline" className="h-11" onClick={() => setEditing({ material: null, line: null })}>
+                <Plus aria-hidden />
+                Add required quantity
+              </Button>
+              <Button variant="outline" className="h-11" onClick={() => setImporting(true)}>
+                <FileSpreadsheet aria-hidden />
+                Import from Excel
+              </Button>
+            </>
+          ) : null}
         </div>
       ) : null}
       {rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
           No required quantities yet.{" "}
-          {view.canManage ? "Add them from your BOQ to see what is left to order and where use goes over." : "The Client Admin or BuildView adds them."}
+          {view.canCalculate
+            ? "Calculate them from your drawings to see what is left to order and where use goes over."
+            : view.canManage
+              ? "Add them from your BOQ to see what is left to order and where use goes over."
+              : "The site team adds them."}
         </p>
       ) : (
         MATERIAL_STAGES.map((s) => {
@@ -61,6 +77,7 @@ export function RequiredSection({ projectId, view, onSaved }: { projectId: strin
         })
       )}
       {editing ? <PlanDialog projectId={projectId} view={view} editing={editing} onClose={() => setEditing(null)} onSaved={onSaved} /> : null}
+      {calculating ? <CalculateDialog projectId={projectId} view={view} onClose={() => setCalculating(false)} onSaved={onSaved} /> : null}
       {importing ? <ImportDialog projectId={projectId} view={view} onClose={() => setImporting(false)} onSaved={onSaved} /> : null}
     </div>
   );

@@ -45,6 +45,8 @@ export const UPLOAD_RULES = {
     maxBytes: PROJECT_MEDIA_MAX_BYTES.photo,
     mimeTypes: PROJECT_MEDIA_MIME_TYPES.photo,
   },
+  /** Drawings for "Calculate from drawings"; images are converted to JPEG in the browser. */
+  materialDrawing: { bucket: STORAGE_BUCKETS.PROJECT_MEDIA, maxBytes: 20 * 1024 * 1024, mimeTypes: ["application/pdf", "image/jpeg"] },
   propertyFloorPlan: {
     bucket: STORAGE_BUCKETS.PROJECT_MEDIA,
     maxBytes: PROJECT_MEDIA_MAX_BYTES.photo,
