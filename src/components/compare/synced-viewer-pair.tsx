@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getMatterportEmbedUrl, isValidMatterportUrl } from "@/lib/matterport";
+import { getMatterportEmbedUrl, isValidMatterportUrl, TOUR_IFRAME_ALLOW } from "@/lib/matterport";
 
 interface SyncedViewerPairProps {
   leftUrl: string;
@@ -77,7 +77,7 @@ function ViewerPane({
           src={embedUrl}
           title={title}
           allowFullScreen
-          allow="fullscreen; xr-spatial-tracking"
+          allow={TOUR_IFRAME_ALLOW}
           onLoad={() => setLoading(false)}
           className="absolute inset-0 h-full w-full border-0"
         />

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
-import { extractMatterportModelId } from "@/lib/matterport";
+import { isValidMatterportUrl } from "@/lib/matterport";
 import { PORTAL_DOCUMENT_MIME_TYPES, hasPortalDocumentExtension } from "@/lib/portal/document-upload";
 import {
   DOCUMENT_CATEGORY_LABELS,
@@ -75,7 +75,7 @@ const noteText = (label: string) =>
 const placeText = (label: string) => omittableText(label, { max: LIMITS.shortText });
 
 const matterportUrl = text("Tour share URL", { max: LIMITS.url }).refine(
-  (value) => /^[A-Za-z0-9]+$/.test(extractMatterportModelId(value) ?? ""),
+  isValidMatterportUrl,
   { message: "Enter a valid 360° tour share URL." }
 );
 

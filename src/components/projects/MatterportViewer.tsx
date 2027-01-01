@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { getMatterportEmbedUrl, isValidMatterportUrl } from "@/lib/matterport";
+import { getMatterportEmbedUrl, isValidMatterportUrl, TOUR_IFRAME_ALLOW } from "@/lib/matterport";
 
 interface MatterportViewerProps {
   /** 360° tour share URL or model ID */
@@ -77,7 +77,7 @@ export function MatterportViewer({
       src={embedUrl}
       title={title}
       allowFullScreen
-      allow="fullscreen; xr-spatial-tracking"
+      allow={TOUR_IFRAME_ALLOW}
       onLoad={() => setLoading(false)}
       className={cn(
         "w-full border-0",

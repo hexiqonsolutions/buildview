@@ -1111,7 +1111,7 @@ function DetailsStep(props: {
             <Input value={tourName} onChange={(e) => setTourName(e.target.value)} required placeholder="Level 8 — June Capture" />
           </Field>
           <Field label="Tour share URL" required>
-            <Input value={matterportUrl} onChange={(e) => setMatterportUrl(e.target.value)} required placeholder="https://my.matterport.com/show/?m=..." />
+            <Input value={matterportUrl} onChange={(e) => setMatterportUrl(e.target.value)} required placeholder="BuildView Engine or Matterport link, or the iframe code" />
           </Field>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Capture date">

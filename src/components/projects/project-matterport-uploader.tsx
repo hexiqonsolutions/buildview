@@ -133,11 +133,11 @@ export function ProjectMatterportUploader({
               id="mp-url"
               value={url}
               onChange={(e) => handleUrlChange(e.target.value)}
-              placeholder="https://my.matterport.com/show/?m=..."
+              placeholder="https://buildview-engine.vercel.app/view/..."
               required
             />
             <p className="text-xs text-slate-500">
-              Paste the 360° tour share link (Showcase or Discover).
+              Paste a BuildView Engine or Matterport link. The iframe embed code works too.
             </p>
           </div>
 

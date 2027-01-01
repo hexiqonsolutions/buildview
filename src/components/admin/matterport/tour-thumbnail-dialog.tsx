@@ -119,7 +119,7 @@ export function TourThumbnailDialog({ tour, onOpenChange }: TourThumbnailDialogP
               className="h-full w-full object-cover"
               onError={() =>
                 setError(
-                  "This image couldn't load. If it's the Matterport snapshot, make sure the space is Public or Unlisted."
+                  "This image couldn't load. If it's a Matterport snapshot, make sure the space is Public or Unlisted."
                 )
               }
             />
@@ -162,7 +162,7 @@ export function TourThumbnailDialog({ tour, onOpenChange }: TourThumbnailDialogP
               }}
             >
               <Sparkles className="mr-1.5 h-4 w-4" />
-              Use Matterport snapshot
+              Use tour snapshot
             </Button>
           )}
           {draft.kind !== "none" && (
