@@ -6,6 +6,23 @@ import { PublicError } from "@/lib/errors/public";
 
 const MATTERPORT_SHOW_HOST = "my.matterport.com";
 
+/** Host of BuildView Engine, our own walkthrough platform. NEXT_PUBLIC_ENGINE_HOST replaces it when the Engine gets another address. */
+const ENGINE_HOST = process.env.NEXT_PUBLIC_ENGINE_HOST ?? "buildview-engine.vercel.app";
+
+/** BuildView Engine tour ID from a viewer URL or iframe embed code. */
+function extractEngineTourId(input: string): string | null {
+  if (!ENGINE_HOST) return null;
+  try {
+    const parsed = new URL(unwrapMatterportInput(input));
+    if (parsed.protocol !== "https:" || parsed.host !== ENGINE_HOST) return null;
+    return parsed.pathname.match(/^\/view\/([A-Za-z0-9]{16,32})\/?$/)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const engineTourUrl = (id: string) => `https://${ENGINE_HOST}/view/${id}`;
+
 /** Pull the URL out of pasted iframe embed code and add a missing scheme. */
 function unwrapMatterportInput(input: string): string {
   let value = input.trim();
@@ -28,6 +45,9 @@ function unwrapMatterportInput(input: string): string {
 export function extractMatterportModelId(url: string): string | null {
   const trimmed = unwrapMatterportInput(url);
   if (!trimmed) return null;
+
+  const engineId = extractEngineTourId(trimmed);
+  if (engineId) return engineId;
 
   // Bare model ID (alphanumeric, typical length 10–15)
   if (/^[a-zA-Z0-9]{8,20}$/.test(trimmed)) {
@@ -66,6 +86,8 @@ export function isValidMatterportUrl(url: string): boolean {
 
 /** Canonical share URL stored in the database. */
 export function normalizeMatterportUrl(url: string): string {
+  const engineId = extractEngineTourId(url);
+  if (engineId) return engineTourUrl(engineId);
   const modelId = extractMatterportModelId(url);
   if (!modelId) {
     throw new PublicError("Enter a valid 360° tour share URL.");
@@ -75,6 +97,8 @@ export function normalizeMatterportUrl(url: string): string {
 
 /** Embed URL for iframe display with autoplay and quickstart. */
 export function getMatterportEmbedUrl(url: string): string {
+  const engineId = extractEngineTourId(url);
+  if (engineId) return engineTourUrl(engineId);
   const modelId = extractMatterportModelId(url);
   if (!modelId) {
     return url;
@@ -84,6 +108,8 @@ export function getMatterportEmbedUrl(url: string): string {
 
 /** Public snapshot image Matterport serves for the model (works for public/unlisted spaces). */
 export function getMatterportThumbnailUrl(url: string): string | null {
+  const engineId = extractEngineTourId(url);
+  if (engineId) return `${engineTourUrl(engineId)}/thumb`;
   const modelId = extractMatterportModelId(url);
   if (!modelId) return null;
   return `https://${MATTERPORT_SHOW_HOST}/api/v1/player/models/${modelId}/thumb`;
